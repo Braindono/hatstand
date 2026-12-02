@@ -1,0 +1,43 @@
+{
+  "_about": "Placeholder roster. Each entry maps to: bin/harness role-define <role> --project <project> --owns <area> --partner <role> --carry <full|none> --desc <text>. Rename freely.",
+  "roles": [
+    {
+      "role": "lead",
+      "project": "my-project",
+      "owns": [
+        "plans",
+        "reviews"
+      ],
+      "partners": [
+        "builder"
+      ],
+      "carry": "full",
+      "desc": "Plans, specs and reviews; hands mechanical work to helpers."
+    },
+    {
+      "role": "builder",
+      "project": "my-project",
+      "owns": [
+        "code"
+      ],
+      "partners": [
+        "lead",
+        "reviewer"
+      ],
+      "carry": "full",
+      "desc": "Builds what the lead specifies, with tests first."
+    },
+    {
+      "role": "reviewer",
+      "project": "my-project",
+      "owns": [
+        "reviews"
+      ],
+      "partners": [
+        "lead"
+      ],
+      "carry": "none",
+      "desc": "Reads changes adversarially and reports; edits nothing it reviews."
+    }
+  ]
+}
