@@ -151,14 +151,16 @@ The study has published no findings yet.
 
 ## Quick start (macOS or Linux)
 
+You need git, Python 3.8 or newer (SQLite FTS5 recommended), and Claude Code (for the plugin steps). New here to review the code? Start with `REVIEW.md`.
+
 ```bash
 git clone https://github.com/Braindono/hatstand.git && cd hatstand
 ./setup.sh --link --test      # creates the shared folder, config, ~/.local/bin/harness; runs the tests
 ```
 
-`setup.sh` checks for Python 3.8+ and SQLite FTS5, creates the shared folder (default `<workspace>/Projects/Exchange`, or `--home PATH`), writes the default config there, and prints the remaining steps: add this repo as a Claude Code marketplace (`/plugin marketplace add <repo path>`), install the plugins from `harness-local`, and set `HARNESS_HOME`. It never overwrites existing config or data, and can be re-run. `bin/harness` is the CLI launcher (`harness roster`, `harness serve`, `harness pending`, `harness approve <id>`); `bin/wake.py` is the pass-the-ball wake registry. `config.example.json` shows the settings you can override.
+`setup.sh` checks for Python 3.8+ and SQLite FTS5, creates the shared folder (default `~/harness-exchange`, or `$HARNESS_HOME`, or `--home PATH`), writes the default config there, and prints the remaining steps: add this repo as a Claude Code marketplace (`/plugin marketplace add <repo path>`), install the plugins from `harness-local`, and set `HARNESS_HOME`. It never overwrites existing config or data, and can be re-run. In the commands below, `harness` means `bin/harness`, or the link `~/.local/bin/harness` made by `--link` (put `~/.local/bin` on your PATH). `bin/harness` is the CLI launcher (`harness roster`, `harness serve`, `harness pending`, `harness approve <id>`); `bin/wake.py` is the pass-the-ball wake registry. `config.example.json` shows the settings you can override.
 
-The crew-coordinator test suite (3,109 tests) passes on a clean checkout.
+The crew-coordinator test suite (1,771 tests) takes up to 20 minutes; `--test` runs it, so leave `--test` off for a quick setup.
 
 Not included: the live ledger (`events.jsonl`), the decision corpus, registry and operator config. These are runtime data, not source. Pure Python 3.8+ standard library; no dependencies.
 
