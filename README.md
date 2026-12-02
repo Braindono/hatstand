@@ -196,3 +196,20 @@ These limits are planned for the next redesign.
 This public build ships no defined roles. After `./setup.sh`, define your own: copy `roles.example.json`, change the names and projects, then run each entry as
 `bin/harness role-define <role> --project <project> [--owns ...] [--partner ...] [--carry full|none] [--desc "..."]` and bind a chat with `role-assign`.
 Rule text, role files and operator preferences are yours to write; the engine reads them from your shared folder (`$HARNESS_HOME`) and `_harness/gates.json`, never from this repo.
+
+## Tools (tools/)
+
+Published for reading and review. Paths such as `/path/to/Exchange` are placeholders: the shipped tools and installers are not runnable as is.
+The schedule files are examples.
+
+- `hatstand/`: scheduler: one menu-bar app that runs every job on a timetable.
+- `hub_feed/`: turns local events into rows for a dashboard, no model.
+- `steward_run/`: runs the corpus steward pass and checks its result.
+- `build_support/`: keeps long builds visible: runner, board, restart checks.
+- `design_pulse/`: monthly digest of new items on design sites.
+- `plan_inputs/`: gathers the inputs a plan needs.
+- `refresh_stats/`: counts how often sessions are refreshed.
+- `mistake_capture/`: records agent mistakes in a fixed form.
+- `attach_check/`: hook that checks an artifact was attached.
+
+Tests left out because they need the private setup: `hatstand/tests/test_installer_run.py`, `plan_inputs/tests/test_plan_inputs.py`, `build_support/tests/test_bs_resume_entry.py`.

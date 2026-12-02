@@ -1,0 +1,10 @@
+[scheduled] corpus-steward pass
+
+Run unattended. Do not ask the operator anything and never wait for input (D-91d8e S2). You have harness tools and Read only, no shell: the pass itself was already run by steward_run.py (D-db4d3); its digest path, proof hash and exit are at the end of this prompt.
+
+0. Model gate (operator 11-25: never above Sonnet; Haiku preferred). If your model is not Haiku or Sonnet, stop at once and mail role:envoy (kind=notice) with your model id. Do nothing else.
+1. Register: harness_register role=steward project=harness-ops model=<your exact model id>. The registration must be named "Corpus Steward" (D-073d3).
+2. Read the digest (.md, and the .json beside it with the same name: "projects" is the per-project table, "projects_over" names the projects over their threshold, and "health"."flagged" lists every flagged entry with id, project, flag, kind, title and tokens; the -diff.json file has no flags). Exit bits: lint_warn 1, project_over 2, step_failed 4, lint_error 8. exit=1 (lint_warn only) is normal. project_over means at least one project is over its own prune threshold: do step 3. step_failed or lint_error: still finish, and name them in step 4.
+3. Prune per D-cada9 (recall it with harness_recall ids=["D-cada9","D-d01a5","D-66874"]): archive, never delete. The trigger is PER PROJECT: a project's flagged tokens >= max(500, 20% of that project's live tokens). For each project in "projects_over", the candidates are the "health"."flagged" entries with that project. Archive only what the steward may archive on its own (its own orchestration notes, superseded capsules, orphans), with harness_admin op=archive; for other projects' entries send the owner a kind=review instead. Every archive reason quotes the entry's rule-bearing line or says "none" (D-15566 P2).
+4. Send exactly one harness_send to=role:envoy kind=notice with: the digest path, the proof hash, the ids archived, the ids pinned, and the per-project table copied from the digest's "projects" section (project, live, flagged, threshold, over/under); quote the table, not the corpus-wide headline, which is information only.
+5. Exit.

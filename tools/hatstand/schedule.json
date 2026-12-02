@@ -1,0 +1,19 @@
+{
+ "jobs": [
+  {
+   "name": "design-pulse",
+   "args": [
+    "/usr/bin/python3",
+    "-I",
+    "-B",
+    "/path/to/hatstand/tools/design_pulse/design_pulse.py"
+   ],
+   "env": {
+    "PATH": "/usr/bin:/bin"
+   },
+   "run_at_load": false,
+   "every": 3600,
+   "nice": 10
+  }
+ ]
+}
