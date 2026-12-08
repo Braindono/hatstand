@@ -86,6 +86,10 @@ A role can carry its history forward or start clean.
 
 The server indexes events into SQLite full-text search. `recall` returns one-line cards, then full text by id inside a token budget you set. Records have a kind (decision, note, context, capsule), tags, and links to the records they supersede.
 
+### About decision ids
+
+Comments in the code carry short ids such as `A-b2950`. Each one points to the decision or note behind that line in the project's own record log. That log stays private because it holds personal data, so the ids are references, not links. An id is a prefix letter for the kind of record (D for a decision, N for a note, A for an approved request, and so on) followed by a short hash.
+
 ### One writer per file
 
 A lease marks one writer per file. Leases are advisory: a hook denies an edit on a file another agent holds. The hook fails open by design, so a hook error never blocks a session. An optional strict mode (`HARNESS_STRICT=1`) also requires a claim before any edit.
