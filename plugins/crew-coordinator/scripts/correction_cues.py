@@ -1,6 +1,6 @@
 """correction_cues: item 1 of the 0.27.1 hotfix. Decides whether the operator's message corrects the agent. Pure, no model. Depends on: stdlib.
 Interface: match(text) -> {"cue": name, "quote": <the sentence of the first cue, at most 300 characters>, "cues": [all names]} or None.
-The 16 cues were measured on sample correction messages.
+The 16 cues come from the guru's measurement on his own messages (Tests/monitor-pilot/cues/cues.py, 11/22): all 15 known corrections caught, 1.9% flagged falsely.
 Only his own words count: quoted blocks (lines starting with >), pasted content, system reminders and relayed messages are removed first; injected summaries,
 slash commands and messages over 4000 characters never match; praise drops a match unless a strong cue (why, not as asked, supposed to) is present.
 Not a judgement: a hit only files a CANDIDATE that the weekly verifier then checks."""

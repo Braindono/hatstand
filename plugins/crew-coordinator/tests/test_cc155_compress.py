@@ -80,13 +80,55 @@ class Start(CB):
         self.assertTrue(os.path.isfile(os.path.join(r["dir"], "WORKER-SPEC.md")))
         self.assertTrue(self.types("compress.started"))
 
+    def test_scheduled_run_is_report_only_and_filed_to_envoy(self):
+        r = CP.start(self.h, "proj", self.lead, scheduled=True)
+        self.assertEqual(r["report"]["mode"], "scheduled report-only dry run")
+        self.assertFalse(os.path.exists(os.path.join(self.root, "_archive")))
+        self.assertTrue(any("compress report" in (m.get("subject") or "") for m in self.h.state().messages.values()))
 
 
 class Preconditions(CB):
+    def test_apply_without_snapshot_refused(self):
+        run = CP.start(self.h, "proj", self.envoy)["run"]
+        CP.propose(self.h, "proj", run, self.envoy, [self.prop()])
+        CP.review(self.h, "proj", run, self.lead, {"k1": "accept"})
+        CP.review(self.h, "proj", run, self.envoy, {"k1": "accept"})
+        with self.assertRaisesRegex(H.HarnessError, "snapshot"):
+            CP.apply(self.h, "proj", run, self.envoy)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "PROJECT.md")))
 
+    def test_apply_needs_both_reviews_and_the_envoy_role(self):
+        run = CP.start(self.h, "proj", self.envoy)["run"]
+        CP.snapshot(self.h, "proj", run, self.envoy)
+        CP.propose(self.h, "proj", run, self.envoy, [self.prop()])
+        CP.review(self.h, "proj", run, self.envoy, {"k1": "accept"})
+        with self.assertRaisesRegex(H.HarnessError, "lead's review"):
+            CP.apply(self.h, "proj", run, self.envoy)
+        CP.review(self.h, "proj", run, self.lead, {"k1": "accept"})
+        with self.assertRaisesRegex(H.HarnessError, "curation grants"):
+            CP.apply(self.h, "proj", run, self.lead)
+        with self.assertRaisesRegex(H.HarnessError, "curation grants"):
+            CP.apply(self.h, "proj", run, "operator")
 
+    def test_restore_questions_changed_after_the_pin_refuses(self):
+        run = self.flow_to_review()
+        self.w("restore-questions.md", QS + "\n## Q3: added later\ncites: PROJECT.md\nexpect: x\n")
+        with self.assertRaisesRegex(H.HarnessError, "restore-questions"):
+            CP.apply(self.h, "proj", run, self.envoy)
 
+    def test_fingerprint_change_forces_a_new_dry_run(self):
+        run = self.flow_to_review()
+        n = self.note(self.envoy)
+        self.h.pin("operator", [n], True, '"rule line text"')     # the set of pins changed
+        with self.assertRaisesRegex(H.HarnessError, "new dry run"):
+            CP.apply(self.h, "proj", run, self.envoy)
 
+    def test_snapshot_tampering_is_caught(self):
+        run = self.flow_to_review()
+        snap = os.path.join(self.root, "_archive", "snapshots")
+        os.remove(os.path.join(snap, os.listdir(snap)[0], "NAMING.md"))
+        with self.assertRaisesRegex(H.HarnessError, "snapshot"):
+            CP.apply(self.h, "proj", run, self.envoy)
 
     def test_review_before_a_validated_proposal_refused(self):
         run = CP.start(self.h, "proj", self.envoy)["run"]
@@ -113,10 +155,55 @@ class Proposal(CB):
 
 
 class ApplyVerify(CB):
-    pass   # tests removed from the public cut (see public-cut-dropped-tests.txt)
+    def test_pin_first_then_archive_and_resolve(self):
+        run = self.flow_to_review()
+        r = CP.apply(self.h, "proj", run, self.envoy)
+        self.assertEqual(r["moved"], 1)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "notes", "old.md")))
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "_archive", "compressed", run, "notes", "old.md")))
+        rid = r["records"][0]
+        self.assertTrue(self.h.corpus.entry_meta(rid)["pinned"])
+        self.assertEqual(CP.resolve(self.h, "proj", "notes/old.md")["archived"], True)
+        order = [e["type"] for e in self.h.store.read_all() if e["type"] in ("corpus.pinned", "compress.applied")]
+        self.assertEqual(order, ["corpus.pinned", "compress.applied"])
+        with self.assertRaisesRegex(H.HarnessError, "already applied|needs a reviewed run"):
+            CP.apply(self.h, "proj", run, self.envoy)
 
+    def test_nothing_deleted_and_envoy_gate_decides(self):
+        run = CP.start(self.h, "proj", self.envoy)["run"]
+        CP.snapshot(self.h, "proj", run, self.envoy)
+        CP.propose(self.h, "proj", run, self.envoy, [self.prop()])
+        CP.review(self.h, "proj", run, self.lead, {"k1": "accept", "archive:notes/old.md": "accept"})
+        CP.review(self.h, "proj", run, self.envoy, {"k1": "accept", "archive:notes/old.md": "reject"})
+        CP.apply(self.h, "proj", run, self.envoy)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "notes", "old.md")))     # envoy rejected the archive
 
+    def test_verify_pass_fail_and_who_may_verify(self):
+        run = self.flow_to_review()
+        rec = CP.apply(self.h, "proj", run, self.envoy)["records"][0]
+        good = {"Q1": {"answer": "The release gate must run; cite the ACCEPT sha", "cites": ["PROJECT.md"]},
+                "Q2": {"answer": "kebab-case", "cites": ["NAMING.md"]}}
+        for who in (self.envoy, self.lead, "operator"):
+            with self.assertRaisesRegex(H.HarnessError, "fresh, non-gated"):
+                CP.verify(self.h, "proj", run, who, good)
+        bad = dict(good, Q1={"answer": "no idea", "cites": []})
+        r = CP.verify(self.h, "proj", run, self.ver, bad)
+        self.assertFalse(r["ok"])
+        self.assertEqual((r["wrong"], r["uncited"]), (["Q1"], ["Q1"]))
+        self.assertIn("compress restore", r["offer"])
+        with self.assertRaisesRegex(H.HarnessError, "fresh, non-gated"):    # a verifier that already ran is no longer fresh
+            CP.verify(self.h, "proj", run, self.ver, good)
+        ver2 = self.agent(None, "proj")
+        ok = CP.verify(self.h, "proj", run, ver2, good)
+        self.assertTrue(ok["ok"], ok)
 
+    def test_restore_brings_files_back_and_archives_records(self):
+        run = self.flow_to_review()
+        rec = CP.apply(self.h, "proj", run, self.envoy)["records"][0]
+        r = CP.restore(self.h, "proj", run, self.envoy)
+        self.assertEqual(r["files_restored"], 1)
+        self.assertTrue(os.path.isfile(os.path.join(self.root, "notes", "old.md")))
+        self.assertTrue(self.h.corpus.entry_meta(rec)["archived"])
 
 
 class LintTune(CB):

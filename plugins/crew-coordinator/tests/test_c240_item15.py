@@ -81,7 +81,7 @@ class Item15(unittest.TestCase):
             with self.subTest(t=t):
                 self.assertTrue(_HOME.search(t) and _HOME.search(t).group(1) not in ALLOWED_USERS or
                                 (_EMAIL.search(t) and not _EMAIL.search(t).group(1).endswith(ALLOWED_EMAIL_DOMAINS)))
-        for ok in ("/Users/x/Claude", "/home/bob/x", "/Users/<name>/x", "t@example.invalid", "someone@users.noreply.github.com"):
+        for ok in ("/Users/x/Claude", "/home/bob/x", "/Users/<name>/x", "t@example.invalid", "Braindono@users.noreply.github.com"):
             with self.subTest(ok=ok):
                 h, e = _HOME.search(ok), _EMAIL.search(ok)
                 self.assertFalse((h and h.group(1) not in ALLOWED_USERS) or (e and not e.group(1).endswith(ALLOWED_EMAIL_DOMAINS)))

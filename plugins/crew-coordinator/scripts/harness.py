@@ -515,10 +515,10 @@ DEFAULT_CONFIG = {
     "approval_ttl_seconds": 600,   # 0.19.0 (R-120): how long an approval request waits (lesson_curate never expires); the operator picks the value
     "restore_lessons": 2,          # 0.19.0 (R-122): top 1-2 curated lessons for the role (0.17.0 had 3)
     "restore_lesson_tokens": 110,  # the WHOLE Lessons section (heading, fence, more-line included); the title is no longer printed
-    "digest_caps": {},
+    "digest_caps": {"envoy": 1794, "curator": 1794},
     "digest_ceiling_tokens": None,
     # 0.15.1 (P1): which registered ROLES may archive/unarchive/pin directly over MCP; anyone else gets an approval request
-    "curation_roles": {},
+    "curation_roles": {"envoy": ["archive", "unarchive", "pin", "pin_corpus_index", "retag"], "steward": ["archive", "unarchive"]},
 }
 CURATION_ACTIONS = ("archive", "unarchive", "pin", "pin_corpus_index", "retag")
 # 0.15.1 (P3): bootstrap default (pinned at install; the envoy sets the pin with pin_corpus_index after its ACCEPT): corpus_index.py sha and rules digest (12 hex); a corpus_index.pinned ledger event overrides
@@ -1439,12 +1439,12 @@ def norm_name(s: str) -> str:
 CASE_SEVERITIES = ("S0", "S1", "S2", "S3")
 CASE_CAUSES = ("rule", "reasoning", "execution", "environment")
 CASE_OUTCOMES = ("fixed", "routed", "wont_fix", "duplicate", "shadow")
-CASE_PEER_ROLES = ()
+CASE_PEER_ROLES = ("envoy", "harness-critic", "proctor", "secretary", "curator")
 CASE_APPROVALS = ("proctor_shadow", "case_severity", "case_close")
 # 0.24.0 (A-b2950 item 9): release.defect, events only (no gate, no refusal of a publish, no approval)
 DEFECT_FOUND_IN = ("spec", "build", "release_tree", "post_publish", "runtime")
 DEFECT_SEVERITIES = CASE_SEVERITIES + ("withdrawn",)      # withdrawn only on a superseding event (critic round 2 nb 1)
-DEFECT_ROLES = ()
+DEFECT_ROLES = ("harness-critic", "envoy")
 DEFECT_REF_RE = re.compile(r"^(?:[ND]-[0-9a-f]{5,12}|m-[0-9a-f]{6,16}|RD-[0-9a-f]{5})\Z")   # RD-: cite the other row of one defect (critic read 1)
 DEFECT_ID_RE = re.compile(r"^RD-[0-9a-f]{5}\Z")
 DEFECT_PLUGIN_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\Z")
@@ -4739,10 +4739,11 @@ class Harness:
         except Exception as e:
             return False, f"check failed ({type(e).__name__})", {}
 
-    def restore(self, role, model=None, project=None, task=None, confirmed=False, capsule=None, auto=None):
+    def restore(self, role, model=None, project=None, task=None, confirmed=False, capsule=None, auto=None, surface=None):
         """B1: take over `role` in a fresh chat. Succeeds the current holder (alive or not), transfers its live
         leases (operator Q4), returns banner + digest (B2). A holder seen < 10 min ago needs confirmed=true."""
         cap_rel = self._resolve_in_home(capsule, must_exist=True) if capsule else None
+        self._restore_capsule_txt = None   # 0.27.5: never carry another restore's capsule into this one
         role = cr_input(role)
         st = self.state()
         R = st.roles.get(role)
@@ -4768,10 +4769,10 @@ class Harness:
                     if cur_ != auto.get("holder") or (st_now.agents.get(cur_) or {}).get("status") not in ("active", "idle"):
                         return {"text": "restore refused: the role changed hands while this call was checked (another restore took it); "
                                         "call harness_restore again."}
-                    c = self.register(None, task, None, project or R.get("project"), None, hid, "restore",
+                    c = self.register(None, task, surface, project or R.get("project"), None, hid, "restore",
                                       model=model, require_model=True, role=role)
             else:
-                c = self.register(None, task, None, project or R.get("project"), None, hid, "restore",
+                c = self.register(None, task, surface, project or R.get("project"), None, hid, "restore",
                                   model=model, require_model=True, role=role)
         finally:
             self._skip_g3 = False
@@ -4788,7 +4789,8 @@ class Harness:
         cr = c.get("close_res") or {}   # G3: merge, no duplicates
         res_ = {"closed": list(dict.fromkeys(list(cr.get("closed", [])) + list(res_.get("closed", [])))),
                 "errors": list(dict.fromkeys(list(cr.get("errors", [])) + list(res_.get("errors", []))))}
-        return {"text": c["banner"] + "\n" + digest + self._close_note(res_) + self.title_do_line(c["id"]) + self.role_do_line(c["id"]),
+        return {"text": c["banner"] + "\n" + digest + self._close_note(res_) + self.title_do_line(c["id"]) + self.role_do_line(c["id"])
+                + self.hub_do_line(c["id"], getattr(self, "_restore_capsule_txt", None)),
                 "short": c["short"]}
 
     TITLE_TOOL = "mcp__ccd_session_mgmt__set_session_title"
@@ -4827,6 +4829,25 @@ class Harness:
             raise HarnessError("title refused: it must be exactly \"%s\" for this agent's own role and name" % exp)
         self.store.append("session.titled", aid, {"agent": aid, "role": role, "name": name, "title": exp})
         return {"recorded": "titled", "title": exp}
+
+    def hub_do_line(self, aid, capsule_txt=None):
+        """0.27.5: the attach-the-Hub Do line(s) for a register/restore result (see hub_attach). '' when none apply; never fails the call."""
+        try:
+            import hub_attach
+            st = self.state()
+            lines = hub_attach.do_lines(_operator_file()[0].get("hub_artifact"), (st.agents.get(aid) or {}).get("surface"),
+                                        st.role_of(aid), capsule_txt)
+            return "".join("\n" + x for x in lines)
+        except Exception:
+            return ""
+
+    def hub_attached(self, caller, status):
+        """harness_admin op=hub_attached {status: done|failed}. Writes no ledger event."""
+        import hub_attach
+        try:
+            return hub_attach.report(self.home, caller, status)
+        except ValueError as e:
+            raise HarnessError(str(e))
 
     def role_do_line(self, aid):
         """E4b: the role's closing Do-line for a register/restore result ('' for every role but secretary)."""
@@ -5090,6 +5111,7 @@ class Harness:
         return os.path.relpath(full, os.path.realpath(self.home))
 
     def _inline_capsule(self, card, rel, txt):
+        self._restore_capsule_txt = txt   # 0.27.4 fix C: restore builds its "read before acting" line from this capsule
         try:    # 0.15.5 (WP2d): the capsule path as a link line under the card
             card = card + "\n" + path_link(self._home_file(rel, "capsule path"))
         except Exception:
@@ -5104,6 +5126,22 @@ class Harness:
             if cur:
                 keep.append(ln)
         return [card + f"\n{rel} (large capsule: sections 0/3/5 only; read the file for the rest)\n" + "\n".join(keep)]
+
+    def _read_first_lines(self, role, capsule_txt):
+        """0.27.4 restore fix C (D-36e28): one line `Do: read before acting: <role file>, <Spec paths from the capsule Next list>`.
+        No section 5 in the capsule -> a note to ask the outgoing owner. No capsule -> the role file alone (or nothing)."""
+        try:
+            import capsule_spec as CS
+            paths = [p for p in [CS.role_file(self.home, role)] if p]
+            if capsule_txt is None:
+                return [f"Do: read before acting: {', '.join(paths)}"] if paths else []
+            paths += [p for p in CS.spec_paths(capsule_txt, self.home, ops_root()) if p not in paths]
+            out = [f"Do: read before acting: {', '.join(paths)}"] if paths else []
+            if CS.next_items(capsule_txt) is None:
+                out.append("no Next list: ask the outgoing capsule owner")
+            return out
+        except Exception:
+            return []
 
     def _capsule_lines(self, proj, names):
         """A2: newest capsule in the lineage whose file is not marked closed. Reads the capsule FILE (record body is
@@ -5252,6 +5290,7 @@ class Harness:
         # 9 Latest capsule by the lineage (A2: newest status=open, independent of the state note; inline file <=1500t)
         # 0.24.0 (A-b2950 item 4.2): the proctor's digest has no capsule section (its role-state note stays)
         if role != "proctor":
+            self._restore_capsule_txt = None   # set by _inline_capsule when a capsule is shown (0.27.4 fix C)
             if capsule:
                 with open(self._home_file(capsule, "capsule"), "r", encoding="utf-8") as f:
                     ctxt = f.read()
@@ -5260,6 +5299,9 @@ class Harness:
                 clines = self._capsule_lines(proj, names)
             clines = [_clean_text(x, 0, True) for x in clines]
             secs.append(("Latest capsule", clines, 1600, None))
+            rb = self._read_first_lines(role, self._restore_capsule_txt)
+            if rb:
+                secs.append(("Read before acting", rb, 200, None))
         out, shown = [f"── restore digest: {role} (≤{budget}t) ──"], {}
         ctx_len = None
         for title, lines, cap_t, more in secs:
@@ -5681,6 +5723,26 @@ class Harness:
         self.store.append("handoff.pointer_warn", aid, data)
         return f"warning: {len(bad)} open question(s) offer a choice with no pointer (path, P- id, https link or the options written out){shown}"
 
+    def _spec_gate(self, aid, capsule_text, override=None):
+        """0.27.4 restore fix B (D-36e28): each capsule Next item (section 5) carries `Spec: <path that exists>` or `Spec: none` with
+        `Why none: <reason>`. Refused in every gate mode; gate_override="<reason>" passes it but is logged (handoff.gate_override, source spec)."""
+        if not capsule_text:
+            return None
+        try:
+            import capsule_spec as CS
+            errs = CS.lint(capsule_text, self.home, ops_root())
+        except Exception:
+            return None
+        if not errs:
+            return None
+        shown = "".join(f"\n  - {_clean_text(e, 200)}" for e in errs[:10])
+        if not (override and str(override).strip()):
+            self.store.append("handoff.gate_blocked", aid, {"count": len(errs), "source": "spec"})
+            raise HarnessError(f"handoff refused (spec lint): {len(errs)} Next item(s) without a usable Spec: line{shown}\n"
+                               "Fix section 5 of the capsule, or pass gate_override=\"<reason>\" (logged). Nothing was written.")
+        self.store.append("handoff.gate_override", aid, {"count": len(errs), "source": "spec", "reason": _clean_text(override, 200)})
+        return f"gate override logged ({len(errs)} Next item(s) without a usable Spec: line)"
+
     def propose(self, agent, project, kind, title, items, recommended=None):
         """0.27.3 C1 (piece 2): harness_propose. Saves the options or drafts shown to him; -> {id, path, text}."""
         import proposals
@@ -5703,6 +5765,9 @@ class Harness:
         pnote = self._pointer_gate(aid, capsule_text, mode, override)   # 0.27.3 C1: a choice item with no pointer (warn, or block before anything is written)
         if pnote:
             notes.append(pnote)
+        snote = self._spec_gate(aid, capsule_text, override)   # 0.27.4 fix B: every Next item names its spec (refused before anything is written)
+        if snote:
+            notes.append(snote)
         if vault.enabled(cfg):
             try:
                 prep = vault.prepare(self, aid)
@@ -6207,7 +6272,7 @@ class Harness:
                                                              "steps": r["steps"], "sha256": r["sha256"], "reused": r["reused"]})
         return r
 
-    HOUSEKEEPING_ROLES = ()      # 0.26.0 (item 17)
+    HOUSEKEEPING_ROLES = ("steward", "envoy")      # 0.26.0 (item 17)
 
     def routine_entries(self, ids, pinning=True):
         """0.26.0 (item 17): True when every id is a known, live entry that is routine: not a decision (kind decision or a D- id) and, for a
@@ -8348,13 +8413,13 @@ class Harness:
                     return r["id"]
         return None
 
-    # ---------- 0.14.7 (J): registry-read helper for the /upgrade skill (skill file belongs to the packaging plugin).
+    # ---------- 0.14.7 (J): registry-read helper for the /upgrade skill (skill file is plugin-publications').
     def upgrade_plan(self, installed=None, running=None, agent=None):
         """What /upgrade would do, from the registry. Pure read; installs nothing.
         action per plugin: update (installed unknown or behind published), reload (installed == published, running
         behind: reload only, not another update), current, or refused (with the reason). A plugin is refused unless
         pkg_sha is non-null, the envoy ACCEPT naming that sha is recorded, and verify passes for it (f). Names are
-        validated against [a-z0-9-]+ (g); the plugin that hosts the skill is ordered last (h).
+        validated against [a-z0-9-]+ (g); plugin-publications is ordered last because it hosts the skill (h).
         installed: name->version (default ~/.claude/plugins/installed_plugins.json, {} in the desktop/cloud app)."""
         st = self.state()
         installed = installed_versions() if installed is None else installed
@@ -8391,7 +8456,7 @@ class Harness:
                 if why:
                     it["action"], it["reason"] = "refused", why
             items.append(it)
-        items.sort(key=lambda i: (i["name"] == "example-upgrade-host", i["name"]))   # (h) the skill's host last
+        items.sort(key=lambda i: (i["name"] == "plugin-publications", i["name"]))   # (h) the skill's host last
         ups = [i["name"] for i in items if i["action"] == "update"]
         cmds = ([["claude", "plugin", "marketplace", "update", mkt]] if ups else []) + \
                [["claude", "plugin", "update", f"{n}@{mkt}"] for n in ups]
@@ -9737,7 +9802,7 @@ def unread_text(c):
 PROTOCOL_CONTEXT = """Harness agent {sob} #{short}: pass agent="{short}" to harness_* tools.
 {expertise_line}
 Rules: protocol skill. Decisions go to the corpus (harness_record) and are cited by id, not restated.
-Opus/Sonnet: delegate mechanical steps to haiku (delegate skill); be brief with the operator."""
+Opus/Sonnet: delegate mechanical steps to haiku (delegate skill); be brief with the operator unless role is letters-manager or resume-manager."""
 
 
 def hook(event: str):

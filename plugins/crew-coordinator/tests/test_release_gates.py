@@ -65,6 +65,12 @@ class GateTests(unittest.TestCase):
         self.msg(self.envoy, f"REJECT {self.sha[:8]} regression")
         self.assertRefused(a)
 
+    def test_valid(self):
+        self.msg(self.envoy, f"REJECT {self.sha[:8]} first try")
+        a = self.msg(self.envoy, f"ACCEPT sha={self.sha[:12]} ok")
+        out = self.pub(a)
+        self.assertEqual(out["accept"], a)
+        self.assertNotIn("warn", out)
 
     def test_override_logged(self):
         out = self.pub(None, override="operator says ship")
@@ -83,7 +89,17 @@ class GateTests(unittest.TestCase):
             self.pub(None, override="r1", by="no-such-agent")
         self.assertEqual(len(self.h.store.read_all()), n)
 
+    def test_published_actor_is_caller(self):
+        a = self.msg(self.envoy, f"ACCEPT sha={self.sha[:12]}")
+        self.pub(a, by=self.lead)
+        ev = [e for e in self.h.store.read_all() if e["type"] == "release.published"][-1]
+        self.assertEqual(ev["actor"], self.lead)
 
+    def test_published_actor_defaults_human(self):
+        a = self.msg(self.envoy, f"ACCEPT sha={self.sha[:12]}")
+        self.pub(a)
+        ev = [e for e in self.h.store.read_all() if e["type"] == "release.published"][-1]
+        self.assertEqual(ev["actor"], "human")
 
 
 class P40Tests(unittest.TestCase):

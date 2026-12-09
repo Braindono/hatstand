@@ -95,7 +95,7 @@ class Hermetic(unittest.TestCase):
     def test_tests_run_in_a_private_home(self):
         real = os.path.realpath(os.path.expanduser("~"))
         self.assertIn("cc-tests-", real)
-        self.assertEqual([k for k in os.environ if k.startswith("HARNESS_") and k not in ("HARNESS_STATE_DIR", "HARNESS_HUB_ARTIFACT_ID")], [])
+        self.assertEqual([k for k in os.environ if k.startswith("HARNESS_") and k != "HARNESS_STATE_DIR"], [])
         self.assertTrue(os.environ["HARNESS_STATE_DIR"].startswith(os.environ["HOME"]))
 
 

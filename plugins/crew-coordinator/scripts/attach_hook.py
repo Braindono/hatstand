@@ -17,7 +17,7 @@ import attach_state as A
 UNCHANGED_RE = re.compile(r'unchanged[\\"\']*\s*[:=]\s*[\\"\']*(true|1)\b', re.I)
 ERROR_RE = re.compile(r'(^|\W)(error|forbidden|denied|failed|failure|refused|refusal)(\W|$)', re.I)
 POSITIVE_RE = re.compile(r'[\\"\']*(version|url)[\\"\']*\s*[:=]\s*[\\"\']*[A-Za-z0-9]|^\s*Published\b.{0,600}?artifact/[A-Za-z0-9]+.{0,200}?version id\s+[0-9A-Za-z-]+', re.I | re.S)       # also the Artifact tool\'s real success text
-HUB_ID = os.environ.get("HARNESS_HUB_ARTIFACT_ID", "")      # public build: the artifact id of your Hub; empty = no publish counts as the Hub (the attach hook records nothing)
+HUB_ID = "Bh95vCZDid4tqAZog6EYP8"
 MAX_TEXT, MAX_NODES = 2_000_000, 20000
 
 
@@ -81,6 +81,15 @@ def _strings(v, out, n=0):
             _strings(x, out, n + 1)
 
 
+def _configured_hub():
+    """The operator's own Hub id (operator.json "hub_artifact"), or None; the same Hub can be named by either id form."""
+    try:
+        v = json.load(open(os.path.expanduser("~/.config/crew-coordinator/operator.json"))).get("hub_artifact")
+        return v if isinstance(v, str) and len(v) >= 16 else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def targets_hub(tool_input):
     """False only when the publish names another artifact (a url or id that does not contain the Hub's id); no url or id given counts as the Hub."""
     seen = []
@@ -89,7 +98,7 @@ def targets_hub(tool_input):
             if isinstance(tool_input.get(k), str):
                 seen.append(tool_input[k])
     refs = [x for x in seen if "artifact/" in x or re.fullmatch(r"[A-Za-z0-9]{16,30}", x)]
-    return bool(HUB_ID) and (not refs or any(HUB_ID in x for x in refs))
+    return not refs or any(h and h in x for x in refs for h in (HUB_ID, _configured_hub()))
 
 
 def marker_op(tool_input):

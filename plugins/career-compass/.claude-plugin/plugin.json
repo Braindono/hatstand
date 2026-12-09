@@ -1,0 +1,9 @@
+{
+  "name": "career-compass",
+  "version": "0.5.0",
+  "author": {
+    "name": "Brian"
+  },
+  "license": "MIT",
+  "description": "CV Management: crawl postings to a listings feed, run the resume/letter publish cycle, and critique documents with /critic. Uses delegation-desk (delegate, roles), polished-prose, crew-coordinator ≥0.13."
+}

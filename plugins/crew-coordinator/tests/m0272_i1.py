@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import attach_hook as AH, attach_state as AS
 
 # FRAGMENT of a real Hub publish result (success) and of a real refusal; the tool's other wording is not asserted.
-OK_FRAGMENT = "Published ... artifact/EXAMPLE_HUB_ID (Version 88, version id 1795369775-10d9) Stored"
+OK_FRAGMENT = "Published ... artifact/Bh95vCZDid4tqAZog6EYP8 (Version 88, version id 1795369775-10d9) Stored"
 REFUSED_FRAGMENT = "Publish refused — nothing was merged or published"
 ADD = {"files": {"attach-noop.txt": "x"}}
 REMOVE = {"files": {"attach-noop.txt": None}}
@@ -70,7 +70,7 @@ def r_marker_logged(tc):
 
 
 def r_other_publishes_write_nothing(tc):
-    cases = [{"action": "list"}, {"action": "read", "url": "https://claude.ai/artifact/EXAMPLE_HUB_ID"}, {"action": "delete", "url": "x"},
+    cases = [{"action": "list"}, {"action": "read", "url": "https://claude.ai/artifact/Bh95vCZDid4tqAZog6EYP8"}, {"action": "delete", "url": "x"},
              {"files": {"index.html": "x"}}, {"files": [{"path": "other.txt"}], "remove": []}, dict(ADD, url="https://claude.ai/artifact/SomeOtherArtifact123456")]
     for ti in cases:
         home = mkhome(tc)
@@ -79,8 +79,8 @@ def r_other_publishes_write_nothing(tc):
 
 
 def r_comments_and_data_write_nothing(tc):
-    for tool, ti in (("ArtifactComments", {"url": "https://claude.ai/artifact/EXAMPLE_HUB_ID", "action": "list"}),
-                     ("ArtifactData", {"url": "https://claude.ai/artifact/EXAMPLE_HUB_ID", "action": "set", "collection": "c", "doc_id": "d", "data": {"a": 1}})):
+    for tool, ti in (("ArtifactComments", {"url": "https://claude.ai/artifact/Bh95vCZDid4tqAZog6EYP8", "action": "list"}),
+                     ("ArtifactData", {"url": "https://claude.ai/artifact/Bh95vCZDid4tqAZog6EYP8", "action": "set", "collection": "c", "doc_id": "d", "data": {"a": 1}})):
         home = mkhome(tc)
         rc, out = run_main(tc, home, post(tool, ti, "ok"))
         tc.assertEqual((rc, out, log_lines(home)), (0, "", []), tool)

@@ -68,6 +68,12 @@ class Recall(Base):
         db.commit()
         db.close()
 
+    def test_curator_gets_fenced_cards(self):
+        self.seed()
+        r = M.call(self.h, "harness_recall", {"kind": "transcript", "query": "walrus", "agent": self.a})
+        self.assertIn("walrus", r["text"])
+        self.assertIn("untrusted", r["text"])
+        self.assertIn(H.FENCE_OPEN, r["text"])
 
     def test_other_roles_refused(self):
         self.seed()
@@ -75,6 +81,11 @@ class Recall(Base):
         with self.assertRaisesRegex(H.HarnessError, "allowed for roles"):
             M.call(self.h, "harness_recall", {"kind": "transcript", "query": "walrus", "agent": b})
 
+    def test_no_agent_no_query_refused(self):
+        with self.assertRaises(H.HarnessError):
+            M.call(self.h, "harness_recall", {"kind": "transcript", "query": "x"})
+        with self.assertRaisesRegex(H.HarnessError, "query required"):
+            M.call(self.h, "harness_recall", {"kind": "transcript", "agent": self.a})
 
     def test_normal_recall_unaffected(self):
         M.call(self.h, "harness_recall", {"query": "anything"})

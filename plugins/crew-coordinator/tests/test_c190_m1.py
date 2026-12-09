@@ -26,7 +26,7 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.home = os.path.join(self.tmp, "Exchange")
         self.ops = os.path.join(self.tmp, "ops")
-        for d in (os.path.join(self.home, "projects", "docs-project"), os.path.join(self.ops, "projects", "harness-ops"),
+        for d in (os.path.join(self.home, "projects", "cv-management"), os.path.join(self.ops, "projects", "harness-ops"),
                   os.path.join(self.ops, "projects", "orchestration", "scripts"), os.path.join(self.tmp, "random", "register")):
             os.makedirs(d)
         os.makedirs(os.path.join(self.ops, "_alias"))
@@ -51,7 +51,7 @@ class Project(Base):
         self.assertEqual(f(os.path.join(self.ops, "projects", "orchestration", "scripts")), ("harness-ops", "resolver"))
         self.assertEqual(f(os.path.join(self.ops, "projects", "harness-ops"))[0], "harness-ops")
         self.assertEqual(f(self.ops), ("harness-ops", "ops-root"))
-        self.assertEqual(f(os.path.join(self.home, "projects", "docs-project")), ("docs-project", "resolver"))
+        self.assertEqual(f(os.path.join(self.home, "projects", "cv-management")), ("cv-management", "resolver"))
         self.assertEqual(f(os.path.join(self.tmp, "random", "register")), ("unassigned", "folder"))   # no basename seed
 
     def test_ops_cwd_with_and_without_workspaces(self):

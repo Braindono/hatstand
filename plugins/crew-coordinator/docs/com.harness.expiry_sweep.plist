@@ -9,7 +9,7 @@
     <string>/usr/bin/python3</string><string>&lt;home&gt;/Claude/scripts/expiry_sweep.py</string>
   </array>
   <key>EnvironmentVariables</key><dict>
-    <key>HARNESS_HOME</key><string>&lt;home&gt;/harness-exchange</string>
+    <key>HARNESS_HOME</key><string>&lt;home&gt;/Claude/Projects/Exchange</string>
   </dict>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>4</integer><key>Minute</key><integer>10</integer></dict>
   <key>StandardOutPath</key><string>&lt;home&gt;/Library/Logs/harness-expiry-sweep.log</string>

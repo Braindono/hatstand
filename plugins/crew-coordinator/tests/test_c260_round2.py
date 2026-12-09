@@ -45,11 +45,23 @@ class F3(F.Fixes):
         r = self.call("harness_send", agent=self.plain, to="role:curator", body="done", subject="re", kind=kind, reply_to=ask)
         self.assertIsInstance(r.get("nudge"), dict, (kind, r.get("nudge")))             # was "result to a cold holder: mail only"
 
+    def test_probe_a_result_replier_never_reports(self):
+        self.probe_a("result")
 
+    def test_probe_a_handoff_replier_never_reports(self):
+        self.probe_a("handoff")
 
+    def test_probe_b_result_pair_cap(self):
+        self.probe_b("result", "nudge_per_pair_hour", "pair cap")
 
+    def test_probe_b_handoff_pair_cap(self):
+        self.probe_b("handoff", "nudge_per_pair_hour", "pair cap")
 
+    def test_probe_b_result_sender_cap(self):
+        self.probe_b("result", "nudge_per_agent_hour", "sender cap")
 
+    def test_probe_b_handoff_sender_cap(self):
+        self.probe_b("handoff", "nudge_per_agent_hour", "sender cap")
 
     def test_probe_c_result_cold_holder_waiting_on_the_thread(self):
         self.probe_c("result")

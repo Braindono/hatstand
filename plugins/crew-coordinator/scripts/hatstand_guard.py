@@ -1,7 +1,7 @@
 """0.18.0 (R-097, D-c92cb): the corpus and the ledger never reach the Hatstand repo.
 
 Standing rule (operator 2026-10-26): no corpus entry, ledger event, vault file, handoff, digest or archive is ever
-published to the public mirror. The release script runs this guard on the staged files before any push:
+published to github.com/Braindono/hatstand. hatstand-sync.sh runs this guard on the staged files before any push:
     git -c core.quotepath=false diff --cached --name-only -z --diff-filter=ACMR | python3 hatstand_guard.py <clone root>
 Names are NUL-separated (newline-separated input is accepted too). Exit 0 = clean; exit 1 = a STOP line per hit on
 stderr; nothing is pushed. The guard fails CLOSED: a staged name it cannot open, a file it cannot decode, or a changed

@@ -3,7 +3,7 @@ short line and a hook.onecmd event (blocks, tokens). Observe only: it never bloc
 import hashlib
 import re
 
-ROLES = ()
+ROLES = ("envoy", "curator", "ops-coder", "steward")
 SHELL_LANGS = ("bash", "sh", "shell", "zsh", "console")
 LINE = "one command at a time: show the next after his result"
 UNDO_LINE = "the undo goes in the Details text, not in the copy block beside the command"

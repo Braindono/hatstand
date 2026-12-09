@@ -92,6 +92,18 @@ class Mirror(unittest.TestCase):
             with self.assertRaises(H.HarnessError):
                 self.h._mirror_launcher(ROOT)
 
+    def test_bin_copy_resolves_old_role_names(self):
+        self.h._mirror_launcher(ROOT)
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import harness as H, json; "
+                "t, until = H.role_alias_table(); print(json.dumps({'envoy': t.get('corpus-envoy'), 'root': H.PLUGIN_ROOT}))")
+        out = subprocess.run([sys.executable, "-B", "-c", code, os.path.join(self.hd, "bin")], env=env,
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        d = json.loads(out.stdout.strip().splitlines()[-1])
+        self.assertEqual(os.path.realpath(d["root"]), os.path.realpath(self.hd))
+        self.assertEqual(d["envoy"], "envoy")
 
     def test_plugin_without_data_folder_mirrors_scripts_only(self):
         fake = tempfile.mkdtemp()

@@ -41,11 +41,58 @@ class Wake(F.Fixes):
     def reply(self, kind, q, **kw):
         return self.call("harness_send", agent=self.plain, to="role:curator", body="text " + kind, subject="re", kind=kind, reply_to=q, **kw)
 
+    def test_f1_an_ack_then_the_result_rings_a_cold_asker(self):
+        c, q = self.asker("local_f1a")
+        self.reply("message", q)                                                            # "on it"
+        self.cold(c)
+        r = self.reply("result", q)
+        self.assertIsInstance(r.get("nudge"), dict, r.get("nudge"))                         # was: mail only, because the ack counted as the answer
 
+    def test_f1_an_ack_then_a_capped_result_gets_a_relay(self):
+        c, q = self.asker("local_f1b", pair_cap=1)
+        self.call("harness_send", agent=self.plain, to="role:curator", body="warm up the pair cap", subject="w", kind="task")
+        self.reply("message", q)
+        r = self.reply("result", q)
+        skipped = r.get("nudge_skipped") or []
+        self.assertTrue(skipped and "pair cap" in skipped[0]["reason"], r)
+        self.assertTrue(str(skipped[0].get("relay") or "").startswith(("relay requested", "miss")), skipped)
 
+    def test_f1_only_a_result_or_handoff_closes_the_ask_and_owed_close_does_too(self):
+        c, q = self.asker("local_f1c")
+        st = lambda: self.h.state()
+        for kind in ("message", "notice"):
+            qk = self.h.send(c, self.plain, "ask by " + kind, kind="question")["id"]
+            self.h.send(self.plain, c, "ack", kind=kind, reply_to=qk)
+            m = self.h.send(self.plain, c, "next", kind="result", reply_to=qk)["id"]
+            self.assertTrue(D._ask_open(st(), st().messages[qk], st().messages[m]), kind)      # the ack did not close it
+        done = self.h.send(self.plain, c, "done", kind="result", reply_to=q)["id"]
+        late = self.h.send(self.plain, c, "late", kind="result", reply_to=q)["id"]
+        self.assertFalse(D._ask_open(st(), st().messages[q], st().messages[late]))            # a result did
+        c2, q2 = self.asker("local_f1d")
+        self.h.owed_close(self.plain, [q2])                                                    # the replier's role dismissed it
+        m2 = self.h.send(self.plain, c2, "x", kind="result", reply_to=q2)["id"]
+        self.assertFalse(D._ask_open(st(), st().messages[q2], st().messages[m2]))
 
+    def test_f2_a_message_replying_to_an_open_ask_rings_a_cold_asker(self):
+        c, q = self.asker("local_f2a")
+        self.cold(c)
+        r = self.reply("message", q)
+        self.assertIsInstance(r.get("nudge"), dict, r.get("nudge"))
 
+    def test_f2_a_notice_still_rings_nobody_and_a_message_with_no_open_ask_neither(self):
+        c, q = self.asker("local_f2b")
+        self.cold(c)
+        self.assertFalse(isinstance(self.reply("notice", q).get("nudge"), dict))
+        r = self.call("harness_send", agent=self.plain, to="role:curator", body="chat", subject="x", kind="message")
+        self.assertFalse(isinstance(r.get("nudge"), dict), r.get("nudge"))
 
+    def test_f2_a_capped_message_reply_gets_a_relay(self):
+        c, q = self.asker("local_f2c", pair_cap=1)
+        self.call("harness_send", agent=self.plain, to="role:curator", body="warm up the pair cap", subject="w", kind="task")
+        r = self.reply("message", q)
+        skipped = r.get("nudge_skipped") or []
+        self.assertTrue(skipped and "pair cap" in skipped[0]["reason"], r)
+        self.assertTrue(str(skipped[0].get("relay") or "").startswith(("relay requested", "miss")), skipped)
 
 
 for _n in [n for n in dir(F.Fixes) if n.startswith("test_")]:
@@ -71,11 +118,51 @@ class Mixed(F.Fixes):
     def events(self, t):
         return [e for e in self.h.store.read_all() if e["type"] == t]
 
+    def test_f3_the_do_line_lists_a_key_for_the_wake_routine_recipient(self):
+        mid, do = self.three()
+        self.assertIn("local_m_a", do)
+        self.assertIn(self.sec[:8], do)
+        self.assertIn("One report per recipient", do)
 
+    def test_f3_the_trigger_recipients_skip_after_the_session_recipients_delivered_asks_for_its_relay(self):    # the reviewer's probe
+        mid, _ = self.three()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_m_a")
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_m_b")
+        self.assertIn(mid, [x["data"]["msg_id"] for x in self.events("nudge.result")])
+        r = self.admin(self.plain, "nudge_result", msg_id=mid, outcome="skipped", reason="no_remotetrigger", to=self.sec[:8])
+        self.assertTrue(r.get("relay_requested"), r)                                         # was: {'already_reported': True}
+        off = [e for e in self.events("nudge.relay_offer") if e["data"]["msg_id"] == mid][-1]["data"]
+        self.assertEqual(off["to"], self.sec)
+        self.assertTrue(off.get("trigger"))
 
+    def test_f3_the_message_is_not_fully_reported_until_the_trigger_recipient_has_reported(self):
+        mid, _ = self.three()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_m_a")
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_m_b")
+        self.assertNotIn(mid, D._results(self.h))                                            # the third recipient is still missing
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="skipped", reason="no_remotetrigger", to=self.sec[:8])
+        self.assertNotIn(mid, D._results(self.h))                                            # a relay is pending for it: still open
 
+    def test_f3_a_whole_report_after_partial_ones_never_swallows_the_missing_recipient(self):
+        mid, _ = self.three()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_m_a")
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_m_b")
+        r = self.admin(self.plain, "nudge_result", msg_id=mid, outcome="skipped", reason="no_remotetrigger")      # no `to`
+        self.assertTrue(r.get("relay_requested"), r)
+        self.assertNotEqual(r.get("already_reported"), True)
 
+    def test_f3_the_reverse_order_a_whole_delivered_report_first_still_lets_a_recipient_report_app_cap(self):
+        mid, _ = self.three()
+        r = self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="")
+        self.assertTrue(r.get("reported"), r)
+        r = self.admin(self.plain, "nudge_result", msg_id=mid, outcome="skipped", reason="app_cap", to="local_m_b")
+        self.assertNotEqual(r.get("already_reported"), True, r)                              # a whole report does not block a recipient's own skip
 
+    def test_f3_a_bad_to_is_refused_and_names_the_keys(self):
+        mid, _ = self.three()
+        with self.assertRaises(Exception) as cx:
+            self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_nobody")
+        self.assertIn(self.sec[:8], str(cx.exception))
 
 
 for _n in [n for n in dir(F.Fixes) if n.startswith("test_")]:

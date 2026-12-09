@@ -229,7 +229,7 @@ class Item3TagCheck(Base):
         self.assertIn("act.release", r["warn"])
 
     def test_the_hint_threshold_gives_no_nonsense_hints(self):
-        # critic N-094cd: "gates" -> career document, "canary" -> identity, "test" -> example-plugin-b were noise
+        # critic N-094cd: "gates" -> career document, "canary" -> identity, "test" -> plugin-publications were noise
         for w in ("gates", "canary", "test", "analysis", "xx"):
             st, detail = O.tag_state(w)
             self.assertEqual((st, detail), ("new", []), w)
@@ -794,6 +794,14 @@ class CueM3Retired(unittest.TestCase):
         self.h.approve(r["pending"], "cli-tty", self.h._approval_records()[r["pending"]]["args_digest"][:4], True)
         self.assertEqual(self.write_call()["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_retag_then_replant_gives_no_cue(self):
+        l = self.curate(self.DENY)
+        planted = open(self.cue_file).read()
+        self.assertTrue(self.denied(l))
+        self.h.retag("operator", l, "skill-curation")
+        open(self.cue_file, "w").write(planted)
+        self.assertFalse(self.denied(l))
+        self.assertIsNone(self.write_call())
 
     def test_superseded_then_replant_gives_no_cue(self):
         l = self.curate(self.DENY)

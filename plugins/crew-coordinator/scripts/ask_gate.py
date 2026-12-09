@@ -4,7 +4,7 @@ already answer (stdlib only).
 
 Usage: python3 ask_gate.py pre | stop | session   (hook JSON on stdin)
 Env:   ASK_GATE_ROOTS  colon-separated extra roots, tried before the defaults.
-       GATES_CONFIG    path to gates.json (else <root>/Exchange/_harness/gates.json).
+       GATES_CONFIG    path to gates.json (else <root>/Projects/Exchange/projects/secretary/gates.json).
 All behaviour comes from gates.json at run time, so a change needs no release: sources, fact words, stopwords, hit threshold, bypass marker, and
 `mode`. Two sections: "ask_gate" (CV fact rules, for the secretary and career roles listed in its `career_roles`) and "harness" (harness sources, no
 CV fact words, for every other role). OBSERVE MODE FIRST: `mode` "observe" (the default) never denies or blocks: every evaluated question logs
@@ -24,12 +24,14 @@ import dated_switches
 import ask_payload
 
 PREFIX_RE = re.compile(r"^(?:/Users/[^/]+|/home/[^/]+|/root|\$\{?HOME\}?|~)/Claude(?:/|$)")    # an absolute path under any home's Claude folder maps onto the roots
-CONFIG_REL = "Exchange/_harness/gates.json"   # public build: the operator's own gates.json lives here (sources, roles, fact words come from it)
+CONFIG_REL = "Projects/Exchange/projects/secretary/gates.json"
 HARNESS_DEFAULTS = {
     "enabled": True,
     "mode": "observe",
     "observe_until": "",      # item 38 / 0.27.2: empty = observe period ended; a date lives only in gates.json (his renewal); enforce mode is never auto-off
     "sources": [
+        {"label": "operator rules", "path": "Projects/Exchange/OPERATOR.md"},
+        {"label": "harness operator preferences", "path": "Code/harness-ops/projects/orchestration/OPERATOR-PREFERENCES.md"},
     ],
     "fact_words": [],
     "min_terms": 2,                    # a question with fewer than two key terms is never matched (one common word flagged a harness question)
@@ -38,14 +40,20 @@ HARNESS_DEFAULTS = {
     "min_term_hits": 2,
     "bypass_marker": "[searched:",
     "one_open_question": True,         # 0.27.1: a second chat asking him about a topic another chat asked about in the last 4 hours is flagged (open_questions.py)
-    "answers_ledger": "",
+    "answers_ledger": "Projects/Exchange/projects/secretary/ANSWERS.md",
 }
 DEFAULTS = {
     "enabled": True,
     "mode": "observe",
     "observe_until": "",
-    "career_roles": [],
+    "career_roles": ["secretary", "letters-manager", "resume-manager", "listings-manager", "cv-management", "career-compass"],
     "sources": [
+        {"label": "operator facts (single source)", "path": "Projects/CV_Management/*skills_repository.json"},
+        {"label": "intake (unmerged)", "path": "Projects/CV_Management/*skills_repository.INTAKE.md"},
+        {"label": "answers ledger", "path": "Projects/Exchange/projects/secretary/ANSWERS.md"},
+        {"label": "operator rules (cv)", "path": "Projects/Exchange/projects/cv-management/OPERATOR_RULES.md"},
+        {"label": "operator rules", "path": "Projects/Exchange/OPERATOR.md"},
+        {"label": "secretary rules", "path": "Projects/Secretary/rules/*.md"},
     ],
     "fact_words": ["degree", "major", "minor", "title", "date", "start", "end", "school", "university",
                    "employer", "salary", "address", "phone", "email", "years", "demos", "certification",
@@ -55,7 +63,7 @@ DEFAULTS = {
     "min_term_hits": 2,
     "bypass_marker": "[searched:",
     "one_open_question": True,         # 0.27.1: a second chat asking him about a topic another chat asked about in the last 4 hours is flagged (open_questions.py)
-    "answers_ledger": "",
+    "answers_ledger": "Projects/Exchange/projects/secretary/ANSWERS.md",
 }
 EVALUATED = False        # set by check_text: True when the text held at least one question (so an allow can be logged)
 CFG = None

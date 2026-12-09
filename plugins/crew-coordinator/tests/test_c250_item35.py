@@ -28,6 +28,25 @@ class Item35(unittest.TestCase):
         self.assertLessEqual(sum(len(x) + 1 for x in H.read_tail(p)), 400000 + 2)
         self.assertEqual(H.read_tail(p + ".nope"), [])
 
+    def test_one_stop_call_reads_the_transcript_once_and_still_warns_and_records(self):
+        home = os.path.join(tempfile.mkdtemp(), "h")
+        os.makedirs(os.path.join(home, "_harness"))
+        h = H.Harness(home)
+        h.role_define("operator", "ops-coder", "harness-ops", carry="none")
+        a = h.register(project="harness-ops", model="claude-sonnet-5-5", session_id="s-35", role="ops-coder")["id"]
+        h.store.append("session.bound", a, {"session_id": "s-35", "agent": a})
+        tp = os.path.join(tempfile.mkdtemp(), "t.jsonl")
+        open(tp, "w").write("\n".join(self.rows(TWO)) + "\n")
+        reads = []
+        real = H.read_tail
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {"HARNESS_HOME": home, "HARNESS_STATE_DIR": tempfile.mkdtemp()}), \
+                mock.patch.object(H, "_hook_input", return_value={"session_id": "s-35", "transcript_path": tp}), \
+                mock.patch.object(H, "read_tail", side_effect=lambda *x, **k: (reads.append(1), real(*x, **k))[1]), redirect_stdout(buf):
+            H.hook("stop")
+        self.assertEqual(len(reads), 1)                                              # one read for onecmd AND the restore slot
+        self.assertIn("one command at a time", buf.getvalue())
+        self.assertEqual(len([e for e in H.Harness(home).store.read_all() if e["type"] == "restore.slot"]), 1)
 
 
 if __name__ == "__main__":

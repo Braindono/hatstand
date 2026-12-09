@@ -31,8 +31,8 @@ RELAY_CLAIM_S = 120                                        # 0.24.0 (item 18): t
 RELAY_REPEAT_S = 120                                       # item 18 point 1: the hook repeats a live claim's Do-line at most once per 2 min
 RELAY_NOTICE_S = 600                                       # item 18 point 5: the sender hears only of a relay unclaimed 10 min, mail unread
 RELAY_HOOK_TAIL = 1 << 20                                  # item 18 point 7: the hook's cheap check reads the ledger's last 1 MB
-RELAY_ROLES = ()   # 0.22.3b (blocker 1a): default claimers (operator.json doorbell.relay_roles)
-RELAY_NEVER = ()                                 # 0.22.3b: the steward ignores every Do-line but register and reload (D-67610): never a claimer
+RELAY_ROLES = ("envoy", "curator", "ops-coder", "harness-critic", "design-coder")   # 0.22.3b (blocker 1a): default claimers (operator.json doorbell.relay_roles)
+RELAY_NEVER = ("steward",)                                 # 0.22.3b: the steward ignores every Do-line but register and reload (D-67610): never a claimer
 RELAY_PER_SENDER_HOUR = 30                                 # 0.22.3 (item 2): relay offers per sender per hour
 RELAY_NO_ALARM = ("read_before_relay",)                    # the recipient read the mail before any relay: nothing to alarm about
 # 0.24.0 (A-b2950 item 5; relay-wake spec v3.2 section 1): task, question and review always ring. A sender's skip needs a reason from a fixed

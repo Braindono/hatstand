@@ -26,7 +26,18 @@ class CeilingRules(unittest.TestCase):
         for bad in (None, "1500", True, -1, 0, {"x": 5}):
             self.assertEqual(LM.ceiling_for({"digest_ceiling_tokens": bad}, "envoy"), 2000, bad)   # budget only
 
+    def test_rule_a_growth_on_the_same_snapshot_with_caps(self):
+        cfg = dict(H.DEFAULT_CONFIG)
+        self.assertEqual(LM.ceiling_for(cfg, "ops-coder", old_tokens=1154), 1385)   # ceil(1154 x 1.2)
+        self.assertEqual(LM.ceiling_for(cfg, "envoy", old_tokens=1552), 1794)       # cap below 1863
+        self.assertEqual(LM.ceiling_for(cfg, "dreamer", old_tokens=1900), 2000)     # restore_budget
+        self.assertEqual(LM.ceiling_for(dict(cfg, digest_growth_max=1.1), "dreamer", old_tokens=1000), 1100)
 
+    def test_default_config_is_rule_a(self):
+        d = H.DEFAULT_CONFIG
+        self.assertEqual(d["digest_growth_max"], 1.2)
+        self.assertEqual(d["digest_caps"], {"envoy": 1794, "curator": 1794})
+        self.assertIsNone(d["digest_ceiling_tokens"])
 
     def test_check_flags_over_and_cut(self):
         new = {"roles": {"a": {"digest_head_tokens": 1200}, "b": {"digest_head_tokens": 1201},

@@ -58,10 +58,53 @@ class Fixes(I.C.Base):
         return D.trigger_dead(self.h.state(), trig)
 
     # item 22: dead by three 429s from two reporters, or by 400 persistent_session_gone
+    def test_three_429_from_two_reporters_make_the_routine_dead_and_silence_every_line(self):
+        self.ready()
+        other = self.reg(host="local_o2")
+        self.report("held", "HTTP 429")
+        self.report("held", "HTTP 429", who=other)
+        self.assertFalse(self.dead())
+        self.report("held", "HTTP 429")
+        self.assertTrue(self.dead())
+        self.assertNotIn("RemoteTrigger", self.do())
+        self.assertIsNone(D._wake_trigger(self.h.state(), "secretary", self.h))
 
+    def test_a_400_persistent_session_gone_makes_it_dead_at_once(self):
+        self.ready()
+        self.report("held", GONE)
+        self.assertTrue(self.dead())
+        self.assertNotIn("RemoteTrigger", self.do())
 
+    def test_a_live_routine_with_two_429s_still_gets_offers_and_a_2xx_resets(self):
+        self.ready()
+        self.report("held", "HTTP 429")
+        self.report("held", "HTTP 429")
+        self.assertFalse(self.dead())
+        self.assertIn(T1, self.do())
+        self.report("held", "HTTP 200")
+        self.report("held", "HTTP 429")
+        self.assertFalse(self.dead())
 
+    def test_a_relayers_404_before_the_verify_does_not_count(self):
+        """Critic B2: a 404 at seq 100 before the routine is verified at seq 200, then fires 200: offers, verify and disable lines continue."""
+        self.register()
+        st = self.h.state()
+        self.h.store.append("nudge.trigwake", "system", {"role": "secretary", "to": [self.sec], "msg_id": "m-x404", "trigger": T1, "relay": True})
+        self.h.store.append("nudge.result", self.plain, {"msg": "m-x404", "msg_id": "m-x404", "by": self.plain, "for": self.plain,
+                                                         "outcome": "held", "reason": "HTTP 404", "status": 404})
+        self.assertEqual(self.verify().get("verified"), "secretary")
+        self.assertFalse(self.dead())
+        self.assertIn(T1, self.do())
+        self.report("held", "HTTP 200")
+        self.assertFalse(self.dead())
 
+    def test_a_rejected_or_disabled_routine_is_dead_a_pending_one_is_not(self):
+        self.register()
+        self.assertFalse(self.dead())
+        self.verify(prompt="Run harness_inbox. Also post.")
+        self.assertTrue(self.dead())
+        self.h.store.append("wake.disabled", self.env, {"trigger": T2})
+        self.assertTrue(self.dead(T2))
 
     # disable builder
     def replaced(self, reason):
@@ -72,15 +115,90 @@ class Fixes(I.C.Base):
         self.verify(trig=T2, session=S2)
         self.assertEqual(D.wake_to_disable(self.h.state()), {T1: "secretary"})
 
+    def test_disable_line_is_kept_for_400_gone_401_403_429_and_5xx(self):
+        for i, reason in enumerate((GONE, "HTTP 401", "HTTP 403", "HTTP 429", "HTTP 503")):
+            with self.subTest(reason=reason):
+                self.tearDown() if i else None
+                self.setUp() if i else None
+                self.replaced(reason)
+                self.assertEqual([c["data"]["what"] for c in self.events("wake.claim") if c["data"]["trigger"] == T1], ["disable"], reason)
 
+    def test_disable_line_is_suppressed_when_the_last_fire_was_404_or_410(self):
+        for i, reason in enumerate(("HTTP 404", "HTTP 410")):
+            with self.subTest(reason=reason):
+                if i:
+                    self.tearDown()
+                    self.setUp()
+                self.replaced(reason)
+                self.assertEqual([c for c in self.events("wake.claim") if c["data"]["trigger"] == T1], [], reason)
+                self.assertNotIn("enabled=false", str(D.wake_do(self.h, self.env)), reason)
 
     # closure case (critic B1 and note 2)
+    def test_claim_closes_a_dead_offer_with_a_miss_and_no_result_and_the_rewakes_still_fire(self):
+        self.ready()
+        t0 = time.time()
+        mid = self.offer()
+        self.inject(429)
+        self.inject(429)
+        self.inject(429)
+        self.assertTrue(self.dead())
+        self.assertIsNone(D.claim_relay(self.h, self.env))
+        self.assertEqual([e["data"]["reason"] for e in self.events("relay.closed") if e["data"]["msg_id"] == mid], ["trigger_dead"])
+        self.assertEqual(len([e for e in self.events("nudge.miss") if e["data"]["msg_id"] == mid and e["data"]["reason"] == "trigger_dead"]), 1)
+        self.assertEqual([e for e in self.events("nudge.result") if e["data"].get("msg_id") == mid], [])
+        D.claim_relay(self.h, self.env)                                               # closing twice writes nothing more
+        self.assertEqual(len(self.events("relay.closed")), 1)
+        self.assertEqual(len([e for e in self.events("nudge.miss") if e["data"]["msg_id"] == mid]), 1)
+        self.assertEqual(D.alarm_scan(self.h, now=t0 + 600, force=True), [])          # no alarm for a dead offer with no warm claimer
+        self.h.store.append("nudge.result", self.plain, {"msg": mid, "msg_id": mid, "by": self.plain, "for": self.plain, "outcome": "woke",
+                                                         "reason": "HTTP 200", "status": 200})   # the sender reports after the closure
+        out = D.wake_scan(self.h, now=time.time() + 16 * 60, force=True)
+        self.assertIn(("rewake1", mid), out)
 
+    def test_relay_expire_after_65_minutes_writes_no_result_for_a_closed_dead_offer_and_raises_no_alarm(self):
+        """Critic note 1, kept as built: a sender report AFTER the 65-minute expiry is shadowed by the system result (the closure case a report
+        BEFORE it is the one the R2 rewakes need). The alarm scan still ignores the dead offer."""
+        self.ready()
+        t0 = time.time()
+        mid = self.offer()
+        for _ in range(3):
+            self.inject(429)
+        D.claim_relay(self.h, self.env)
+        self.assertEqual(D.alarm_scan(self.h, now=t0 + 4000, force=True), [])
+        self.assertEqual([e for e in self.events("nudge.result") if e["data"].get("msg_id") == mid], [])      # 0.25.0 (item 34): never a system result
+        self.assertEqual(self.events("nudge.alarm"), [])
 
+    def test_relay_expire_at_65_minutes_closes_a_live_offer_with_a_miss_and_no_result(self):
+        self.ready()
+        mid = self.offer()
+        self.assertEqual(D.relay_expire(self.h, now=time.time() + 3901), [mid])
+        self.assertEqual([e for e in self.events("nudge.result") if e["data"].get("msg_id") == mid], [])      # 0.25.0 (item 34): miss plus closed, no result
+        self.assertEqual([e["data"]["reason"] for e in self.events("relay.closed") if e["data"]["msg_id"] == mid], ["expired"])
 
+    def test_replay_appends_nothing(self):
+        self.ready()
+        self.offer()
+        for _ in range(3):
+            self.report("held", "HTTP 429")
+        n = len(self.h.store.read_all())
+        D.trigger_dead(H.State(self.h.store.read_all()), T1)
+        self.assertEqual(len(self.h.store.read_all()), n)
 
     # item 23
+    def test_a_hook_after_bash_never_claims_or_carries_a_relay_line(self):
+        self.ready()
+        mid = self.offer()
+        inp = {"session_id": "s1", "tool_name": "Bash", "tool_input": {}, "transcript_path": "/x/s1.jsonl"}
+        self.assertIsNone(CH.relay_hook(inp))
+        self.assertEqual(self.events("nudge.relay_claim"), [])
+        line = D.attach_relay(self.h, self.env, {"text": "x"})["text"]                 # the holder's own harness result carries it
+        self.assertIn("RemoteTrigger action=run trigger_id=" + T1, line)
+        self.assertIn(mid, line)
 
+    def test_a_live_routines_verify_line_reaches_a_relay_holder_not_the_routines_role(self):
+        self.register()
+        self.assertIn("RemoteTrigger action=get trigger_id=" + T1, str(D.wake_do(self.h, self.env)))
+        self.assertIsNone(D.wake_do(self.h, self.sec))
 
     # item 24
     def test_a_role_less_banner_counts_direct_mail_not_broadcasts(self):

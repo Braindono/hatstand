@@ -62,12 +62,34 @@ class Pin(PinBase):
             f.write("Z = 3\n")
         self.assertEqual(self.h.run_corpus_index(["--check"], 10).returncode, 0)
 
+    def test_s5_proof_path_refuses_on_mismatch(self):
+        steward = self.agent("corpus-steward")
+        with open(self.script, "a") as f:
+            f.write("# tampered\n")
+        with self.assertRaisesRegex(H.HarnessError, r"S5: corpus_index.py sha .* != pinned"):
+            self.h._require_proof(self.h.state(), steward, "done exit=0 hash=abcdef12")
 
     def test_default_pin_without_event(self):
         h2 = H.Harness(os.path.join(self.tmp, "h2"))
         self.assertEqual(h2.corpus_index_pin(), H.CORPUS_INDEX_PIN)
         self.assertEqual(H.CORPUS_INDEX_PIN, {"sha": "4aa80ffa28ad", "rules": "46a6d5694950"})
 
+    def test_pin_update_roles(self):
+        bare, steward, envoy = self.agent(), self.agent("corpus-steward"), self.agent("corpus-envoy")
+        args = {"sha": "b" * 12, "rules": "c" * 12, "ref": "m-" + "d" * 12}
+        n0 = len(self.types("corpus_index.pinned"))
+        self.as_(bare)
+        self.assertIn("pending", self.adm("pin_corpus_index", bare, **args))
+        self.as_(steward)
+        self.assertIn("pending", self.adm("pin_corpus_index", steward, **args))
+        self.assertEqual(len(self.types("corpus_index.pinned")), n0)
+        self.as_(envoy)
+        r = self.adm("pin_corpus_index", envoy, **args)
+        self.assertEqual(r["pinned"], {"sha": "b" * 12, "rules": "c" * 12})
+        self.assertEqual(len(self.types("corpus_index.pinned")), n0 + 1)
+        self.assertEqual(self.h.corpus_index_pin()["sha"], "b" * 12)   # visible to the next run
+        with self.assertRaises(H.HarnessError):
+            self.h.run_corpus_index(["--check"], 10)
 
     def test_pending_pin_approved_writes_event(self):
         bare = self.as_(self.agent())
@@ -93,6 +115,10 @@ class Pin(PinBase):
         argv = run.call_args[0][0]
         self.assertEqual(argv[:3], [sys.executable, "-I", self.script])
 
+    def test_pin_known_to_curation_roles_typecheck(self):
+        self.assertIn("pin_corpus_index", H.CURATION_ACTIONS)
+        self.assertIn("pin_corpus_index", H.curation_roles(self.home)["envoy"])
+        self.assertNotIn("pin_corpus_index", H.curation_roles(self.home)["steward"])
 
     def test_health_line(self):
         import health
@@ -244,6 +270,12 @@ class CliOverride(Base):
         ev = [e for e in H.Harness(self.home).store.read_all() if e["type"] == "release.published"][-1]
         self.assertEqual((ev["data"]["via"], ev["data"]["channel"]), ("cli", "cli-env"))
 
+    def test_normal_publish_not_gated(self):
+        a = self.h.send(self.envoy, "operator", f"ACCEPT sha={self.sha[:12]}")["id"]
+        p = self.run_cli(["publish", self.plug, "--pkg", self.pkg, "--accept", a])
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        ev = [e for e in H.Harness(self.home).store.read_all() if e["type"] == "release.published"][-1]
+        self.assertNotIn("channel", ev["data"])
 
     def test_method_level_unchanged(self):
         out = self.h.publish_release(self.plug, pkg=self.pkg, override="r", by=None)

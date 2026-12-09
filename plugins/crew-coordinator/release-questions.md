@@ -395,3 +395,51 @@ Answer: It writes <exchange>/_harness/subagent_caps/<session>.<subagent>.json (f
 ## Q-6db90f77 write: scripts/vault_decisions.py::write_ledger#c8e84e81
 File write changed in scripts/vault_decisions.py::write_ledger (2 line(s)). Which path does it write, and what if that path already holds local data the package does not own?
 Answer: It appends to <exchange>/ledger/decisions/<yyyy-mm>.jsonl (folder 0700, file 0600, O_APPEND), after reading the file to collect the (session, line, kind) keys already there. A rerun adds nothing, and existing lines, including local ones the package does not own, are never rewritten; an unreadable file is treated as empty and appended to. Only expiry_sweep.py calls it; the returned count is the number of new lines written.
+
+## Q-f6dbb889 doline: scripts/harness.py::_read_first_lines#c889701f
+Do-line text changed in scripts/harness.py::_read_first_lines (15 line(s)). Which sender acts on it, and what if that sender lacks the tool it names?
+Answer: 0.27.4 fix C. The line "Do: read before acting: <role file>, <spec paths>" appears in the restore digest; the agent that called harness_restore acts on it by reading the named files. It needs only file read (Read or cat), which every chat has; no harness tool, relay or other sender is involved. The paths are the role file and capsule Spec paths that exist on disk; if the reader cannot open one, nothing breaks, it only reads less. The second line "no Next list: ask the outgoing capsule owner" asks the restored agent to mail the previous holder with harness_send, which it holds.
+
+## Q-871fc885 event: scripts/harness.py::_handoff_gate#5d732429
+store.append( call, or a function that holds one, changed in scripts/harness.py::_handoff_gate (75 line(s)): a new field or changed payload on an event type. Who reads it, and is docs/EVENTS.md current?
+Answer: _handoff_gate gains one call to _spec_gate (0.27.4 fix B) right after the pointer gate; its own store.append calls are unchanged. The events come from _spec_gate (see Q-a55a7955). docs/EVENTS.md is current.
+
+## Q-a55a7955 event: scripts/harness.py::_spec_gate#de82dcd6
+store.append( call, or a function that holds one, changed in scripts/harness.py::_spec_gate (19 line(s)): a new field or changed payload on an event type. Who reads it, and is docs/EVENTS.md current?
+Answer: New function (0.27.4 fix B). It writes existing event types with a new source value: handoff.gate_blocked {count, source: "spec"} when a capsule Next item lacks a usable Spec: line (nothing else is written; the handoff raises), and handoff.gate_override {count, source: "spec", reason} when gate_override passes it. No new field names. Readers: the same as for the other gate sources (the weekly report and audits count by type; source only labels). docs/EVENTS.md is unchanged (pinned by hatstand_guard; fix round 1 reverted it to cfa3f66): no new event type or field name, only a new source value, which CHANGELOG 0.27.4 records.
+
+## Q-41f7537e event: scripts/harness.py::restore_digest#a8735907
+store.append( call, or a function that holds one, changed in scripts/harness.py::restore_digest (172 line(s)): a new field or changed payload on an event type. Who reads it, and is docs/EVENTS.md current?
+Answer: 0.27.4 fix C adds only a digest section ("Read before acting", from _read_first_lines) and resets self._restore_capsule_txt before the capsule is read; no store.append call or event payload changed in this function. docs/EVENTS.md needs no change.
+
+## Q-f17c2b81 doline: scripts/harness.py::_read_first_lines#14a4473c
+Do-line text changed in scripts/harness.py::_read_first_lines (15 line(s)). Which sender acts on it, and what if that sender lacks the tool it names?
+Answer: 0.27.4 fix C, fix round 2 (only change since Q-f6dbb889: spec_paths now gets the harness ops root, so harness-ops spec paths resolve). The line "Do: read before acting: <role file>, <spec paths>" appears in the restore digest; the agent that called harness_restore acts on it by reading the named files. It needs only file read (Read or cat), which every chat has; no harness tool, relay or other sender is involved. Every path is a regular file under the Exchange home or the ops root (fix round 2, N1), so it never names a dotfile or a folder. If the reader cannot open one, nothing breaks, it only reads less. The second line "no Next list: ask the outgoing capsule owner" asks the restored agent to mail the previous holder with harness_send, which it holds.
+
+## Q-0bdcc4aa event: scripts/harness.py::_handoff_gate#205057cb
+store.append( call, or a function that holds one, changed in scripts/harness.py::_handoff_gate (3 line(s)): a new field or changed payload on an event type. Who reads it, and is docs/EVENTS.md current?
+Answer: _handoff_gate gains one call to _spec_gate (0.27.4 fix B) right after the pointer gate; its own store.append calls are unchanged. The events come from _spec_gate (see Q-42fbe73a). docs/EVENTS.md is unchanged and current (pinned by hatstand_guard, sha256 7bc00c47): no new event type or field.
+
+## Q-42fbe73a event: scripts/harness.py::_spec_gate#81c9796d
+store.append( call, or a function that holds one, changed in scripts/harness.py::_spec_gate (19 line(s)): a new field or changed payload on an event type. Who reads it, and is docs/EVENTS.md current?
+Answer: New function (0.27.4 fix B; fix round 2 only passes the harness ops root to the lint). It writes existing event types with a new source value: handoff.gate_blocked {count, source: "spec"} when a capsule Next item lacks a usable Spec: line (nothing else is written; the handoff raises), and handoff.gate_override {count, source: "spec", reason} when gate_override passes it. No new field names. Readers: the same as for the other gate sources (the weekly report and audits count by type; source only labels). docs/EVENTS.md is unchanged (pinned by hatstand_guard); the new source value is recorded in CHANGELOG 0.27.4.
+
+## Q-08e86e25 event: scripts/harness.py::restore_digest#4a788c3a
+store.append( call, or a function that holds one, changed in scripts/harness.py::restore_digest (4 line(s)): a new field or changed payload on an event type. Who reads it, and is docs/EVENTS.md current?
+Answer: 0.27.4 fix C adds only a digest section ("Read before acting", from _read_first_lines) and resets self._restore_capsule_txt before the capsule is read; no store.append call or event payload changed in this function. docs/EVENTS.md needs no change.
+
+## Q-6bfce9b7 doline: scripts/hub_attach.py::<module>#09295d11
+Do-line text changed in scripts/hub_attach.py::<module> (3 line(s)). Which sender acts on it, and what if that sender lacks the tool it names?
+Answer: New module hub_attach (0.27.5): constants and the header of the attach-the-Hub Do-line. The sender is whoever receives a register or restore result (see Q-261333f5). Nothing runs at import.
+
+## Q-261333f5 doline: scripts/hub_attach.py::do_lines#cc32d68e
+Do-line text changed in scripts/hub_attach.py::do_lines (13 line(s)). Which sender acts on it, and what if that sender lacks the tool it names?
+Answer: The agent that called harness_register or harness_restore from a surface of cowork, claude-desktop or mcp, with a role other than steward, acts on it: it opens the Hub (get_artifact, list_files), toggles attach-noop.txt with publish_files and reports harness_admin op=hub_attached. If it lacks the artifact tools it reports status failed; the line says unchanged:true is a failure. No line prints unless the operator set hub_artifact in operator.json. The second line lists up to five artifact links from the capsule, to attach the same way, skipping shared or public ones.
+
+## Q-e9bfc9e8 event: scripts/harness.py::restore#a4559e23
+store.append( call, or a function that holds one, changed in scripts/harness.py::restore (10 line(s)): a new field or changed payload on an event type. Who reads it, and is docs/EVENTS.md current?
+Answer: restore gains a surface argument passed to its two register calls, clears the stored capsule text first, and appends the Hub Do-line to its result. No store.append call or payload shape changed; the existing agent.registered event now carries the server's surface instead of 'unknown' for a restore. Its reader is the ledger state; docs/EVENTS.md is unchanged and current (no new event type or field).
+
+## Q-ae6cfaf3 write: scripts/hub_attach.py::report#e676512b
+File write changed in scripts/hub_attach.py::report (2 line(s)). Which path does it write, and what if that path already holds local data the package does not own?
+Answer: hub_attach.report appends one JSON line {at, agent, status} to <home>/_harness/attach_reports.jsonl. The file is new and owned by the package; it is append-only, so existing lines are never rewritten. No other file is touched.

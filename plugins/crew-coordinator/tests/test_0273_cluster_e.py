@@ -93,6 +93,13 @@ class T(unittest.TestCase):
         self.assertEqual(CF.digest_line([rec("p/f", "2026-11-24T10:00:00Z")], None, "x", "2026-01-01"), "")
         self.assertIsNone(CF.write_generated(self.home))
 
+    def test_sample_ships_clean_and_loads(self):
+        raw = open(SAMPLE).read()
+        for bad in ("/" + "Users", "b" + "tf", "~/"):
+            self.assertNotIn(bad, raw)
+        rows = CF.load_resources(path=SAMPLE)
+        self.assertGreaterEqual(len(rows), 25)
+        self.assertEqual(CF.resource_for(EX + "/rules/CORE.md", rows)["id"], "core")
 
 
 class Wired(unittest.TestCase):

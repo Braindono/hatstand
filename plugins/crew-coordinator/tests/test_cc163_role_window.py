@@ -22,9 +22,14 @@ def lim(model, role=None, c=None, surf=None):
 
 
 class RoleWindow(unittest.TestCase):
+    def test_coder_envoy_curator_get_1m_on_unknown_surface_any_model(self):
+        for role in ("ops-coder", "design-coder", "envoy", "curator"):
+            for m in (SONNET, OPUS):
+                l = lim(m, role)
+                self.assertEqual((l["window"], l["plan_tok"], l["handoff_tok"]), (1000000, 700000, 850000), (role, m))
 
     def test_other_roles_keep_the_table(self):
-        for role in ("secretary", "writer", "design-system", None):
+        for role in ("secretary", "letters-manager", "design-system", None):
             self.assertEqual(lim(SONNET, role)["window"], 500000, role)
             self.assertEqual(lim(OPUS, role)["window"], 500000, role)
 
@@ -32,11 +37,19 @@ class RoleWindow(unittest.TestCase):
         self.assertEqual(lim(OPUS, None, surf="code")["window"], 500000)
         self.assertEqual(lim(SONNET, None, surf="code")["window"], 500000)
 
+    def test_old_role_names_resolve_through_the_alias_layer(self):
+        for old in ("corpus-envoy", "skill-curation-lead", "claude-code"):
+            self.assertEqual(lim(SONNET, old)["window"], 1000000, old)
+        self.assertEqual(lim(SONNET, "corpus-steward")["window"], 500000)       # steward is not in the list
 
     def test_config_extends_or_empties_the_list(self):
         self.assertEqual(lim(SONNET, "secretary", {"ctx_role_windows": {"secretary": 800000}})["window"], 800000)
         self.assertEqual(lim(SONNET, "envoy", {"ctx_role_windows": {}})["window"], 500000)
 
+    def test_token_overrides_win_model_keys_do_not(self):
+        self.assertEqual(lim(SONNET, "envoy", {"ctx_window_by_model": {SONNET: 300000}})["window"], 1000000)   # 0.17.0: model keys ignored
+        l = lim(SONNET, "envoy", {"ctx_plan_tokens": 111000, "ctx_handoff_tokens": 222000})
+        self.assertEqual((l["plan_tok"], l["handoff_tok"]), (111000, 222000))
 
     def test_haiku_stays_silent_and_small(self):
         l = lim(HAIKU, "ops-coder")
@@ -46,6 +59,12 @@ class RoleWindow(unittest.TestCase):
     def test_no_banner_no_role_unchanged(self):
         self.assertEqual(lim(SONNET, None)["window"], 500000)
 
+    def test_current_role_global_is_used_when_no_role_argument(self):
+        C.CURRENT_ROLE = "envoy"
+        try:
+            self.assertEqual(C.limits(SONNET, None, {})["window"], 1000000)
+        finally:
+            C.CURRENT_ROLE = None
 
 
 class BannerRole(unittest.TestCase):

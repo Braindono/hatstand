@@ -138,6 +138,22 @@ class Item5(C.Base):
         self.assertEqual(self.events("nudge.relay_offer"), [])
 
     # ---- R1b
+    def test_w6_a_silent_sender_becomes_a_relay_after_60_s(self):
+        cur = self.holder("curator", "local_cur")
+        env = self.holder("envoy", "local_env")
+        mid = self.send_at(0, to="role:curator")["nudge"]["msg_id"]
+        self.assertEqual(D.wake_scan(self.h, now=self.t0 + 59, force=True), [])
+        self.assertEqual(D.wake_scan(self.h, now=self.t0 + 61, force=True), [("relay", mid)])
+        ro = self.events("nudge.relay_offer")
+        self.assertEqual([(e["actor"], e["data"]["reason"], e["data"]["to"]) for e in ro], [("system", "sender_silent", cur)])
+        self.assertEqual(D.wake_scan(self.h, now=self.t0 + 90, force=True), [])            # one per message
+        with self.at(100):
+            line = D.claim_relay(self.h, env, now=self.t0 + 100)
+        self.assertIn("SendMessage to local_cur", line)
+        self.assertTrue(self.report(env, mid, "delivered", EV, sec=110).get("reported"))
+        r = self.report(self.plain, mid, "delivered", "row", sec=120)                     # the sender's late report still counts
+        self.assertTrue(r.get("recorded_late"), r)
+        self.assertEqual(len(self.events("nudge.result_late")), 1)
 
     def test_w6_inverse_read_or_reported_mail_gets_no_relay(self):
         cur = self.holder("curator", "local_cur")
@@ -150,6 +166,26 @@ class Item5(C.Base):
         self.assertTrue(m1)
 
     # ---- R1c
+    def test_w7_a_capped_task_gets_a_relay_then_a_counted_miss(self):
+        self.op["doorbell"] = {"nudge_per_agent_hour": 60, "nudge_per_pair_hour": 2}
+        self.holder("curator", "local_cur")
+        env = self.holder("envoy", "local_env")
+        for i in range(2):
+            n = self.send_at(100 * i, to="role:curator")["nudge"]
+            self.report(self.plain, n["msg_id"], "delivered", "row", sec=100 * i + 2)
+        r3 = self.send_at(300, to="role:curator")
+        self.assertEqual(r3["nudge"], "relay requested (capped:pair; Code to Code)")             # item 11 names the direction
+        self.assertEqual(r3["nudge_skipped"][0]["relay"], "relay requested (capped:pair; Code to Code)")
+        ro = self.events("nudge.relay_offer")[-1]["data"]
+        self.assertEqual((ro["reason"], ro["msg_id"]), ("capped:pair", r3["id"]))
+        with self.at(310):
+            self.assertIn("SendMessage to local_cur", D.claim_relay(self.h, env, now=self.t0 + 310))
+        self.assertTrue(self.report(env, r3["id"], "delivered", EV, sec=320).get("reported"))   # a relay-only message takes the report
+        with mock.patch.object(D, "RELAY_PER_SENDER_HOUR", 1):
+            r4 = self.send_at(400, to="role:curator")
+        self.assertTrue(r4["nudge_skipped"][0]["relay"].startswith("miss (capped:pair; relay cap full"))
+        self.assertEqual([(e["data"]["msg_id"], e["data"]["reason"]) for e in self.events("nudge.miss")],
+                         [(r4["id"], "capped:pair; relay cap full")])
 
     def test_w7_handoff_cap_stays_a_bare_skip(self):
         self.op["doorbell"] = {"nudge_per_agent_hour": 60, "nudge_per_pair_hour": 1}
@@ -232,7 +268,34 @@ class Item5(C.Base):
         self.assertEqual(D.wake_scan(self.h, now=self.t0 + 3700, force=True), [])
 
     # fix 1 (critic m-4f605b30f919 blocker 1): the sender goes idle; a live relay holder carries the rewake
+    def test_w9b_an_idle_sender_does_not_strand_the_rewake(self):
+        self.cowork_secretary()
+        env = self.holder("envoy", "local_env")
+        crit = self.holder("harness-critic", "local_crit")
+        n1 = self.send_at(0)["nudge"]                                                   # the plain sender: fires, reports, goes idle
+        self.report(self.plain, n1["msg_id"], "woke", "HTTP 200", sec=5)
+        with self.at(15 * 60 + 6):
+            line = D.claim_relay(self.h, env, now=self.t0 + 15 * 60 + 6)
+        self.assertTrue(line.startswith("Do: RemoteTrigger action=run trigger_id=" + TRIG), line)
+        self.assertIn("rewake 1 of 2 for %s" % n1["msg_id"], line)
+        self.assertIn("run with no body", line)
+        self.assertIn("No report is needed.", line)
+        with self.at(15 * 60 + 30):
+            self.assertIsNone(D.claim_relay(self.h, crit, now=self.t0 + 15 * 60 + 30))   # claimed once: done, no second ring
+            self.assertEqual(D.rewake_do(self.h, self.plain), [])                       # nor from the sender when it comes back
+        self.assertEqual(self.events("nudge.result")[-1]["data"]["outcome"], "woke")    # the result slot is untouched
+        self.assertEqual(len(self.events("nudge.result")), 1)
 
+    def test_w9b_a_code_recipient_gets_a_sendmessage_rewake(self):
+        cur = self.holder("curator", "local_cur")
+        env = self.holder("envoy", "local_env")
+        n1 = self.send_at(0, to="role:curator")["nudge"]
+        self.report(self.plain, n1["msg_id"], "delivered", "row", sec=3)
+        with self.at(15 * 60 + 6):
+            line = D.claim_relay(self.h, env, now=self.t0 + 15 * 60 + 6)
+        self.assertTrue(line.startswith("Do: SendMessage to local_cur: Mail %s" % n1["msg_id"]), line)
+        self.assertIn("Rewake 1 of 2", line)
+        self.assertTrue(cur)
 
     def test_w9b_read_mail_closes_the_rewake_offer_and_nothing_piles_up(self):
         sec = self.cowork_secretary()

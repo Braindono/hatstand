@@ -56,7 +56,13 @@ class Cadence(unittest.TestCase):
 
 
 class Wired(unittest.TestCase):
-    pass   # tests removed from the public cut (see public-cut-dropped-tests.txt)
+    def test_gated_publish_runs_the_cadence_check(self):
+        h, envoy, lead, plug, pkg, sha = _mk(tempfile.mkdtemp())
+        acc = h.send(envoy, "operator", f"ACCEPT sha={sha[:12]}")["id"]
+        with mock.patch.object(H.Harness, "_check_release_cadence", side_effect=H.HarnessError("release cadence: test")):
+            with self.assertRaisesRegex(H.HarnessError, "release cadence: test"):
+                h.publish_release(plug, pkg=pkg, accept=acc)
+        self.assertFalse([e for e in h.store.read_all() if e["type"] == "release.published"])
 
 
 if __name__ == "__main__":

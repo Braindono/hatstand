@@ -45,6 +45,10 @@ class T(unittest.TestCase):
         self.assertTrue(idcheck.expired("2026-11-20", today="2026-11-21"))
         self.assertFalse(idcheck.expired("2027-03-01", today="2026-11-21"))
 
+    def test_the_harness_preferences_source_path_names_a_real_file_layout(self):
+        paths = [s["path"] for s in G.HARNESS_DEFAULTS["sources"]]
+        self.assertIn("Code/harness-ops/projects/orchestration/OPERATOR-PREFERENCES.md", paths)
+        self.assertNotIn("Projects/Exchange/projects/orchestration/OPERATOR-PREFERENCES.md", paths)
 
 
     def test_ended_once_writes_one_event_per_day_and_a_new_day_writes_again(self):

@@ -219,6 +219,11 @@ class Guard(unittest.TestCase):
             name = self.putb("plugins/demo/x/" + n, b)
             self.assertTrue(G.check(self.root, [name]), n)
 
+    def test_critic_planted_set_all_stopped(self):
+        names = set()
+        planted(lambda n, b: names.add(self.putb(n, b)))         # all cases at once (the critic's 7, pretty.json, notes.md, envoy a-d)
+        hits = {n for n, _ in G.check(self.root, sorted(names))}
+        self.assertEqual(hits, names, names - hits)
 
     def test_names_nul_separated(self):
         self.assertEqual(G.read_names("a b.md\0c\nd.md\0"), ["a b.md", "c\nd.md"])
@@ -278,10 +283,66 @@ class SyncScript(unittest.TestCase):
     def head(self):
         return git("--git-dir", self.bare, "rev-parse", "main").strip()
 
+    def test_clean_push(self):
+        code, out = self.run_sync(push=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("hatstand: pushed", out)
+        msg = git("--git-dir", self.bare, "log", "-1", "--format=%B")             # R-115 (D-b7b3c)
+        self.assertNotIn("co-authored-by", msg.lower())
+        self.assertTrue(msg.startswith("Sync to "), msg)
+        who = git("--git-dir", self.bare, "log", "-1", "--format=%an <%ae>|%cn <%ce>").strip()
+        self.assertEqual(who, "Braindono <Braindono@users.noreply.github.com>|Braindono <Braindono@users.noreply.github.com>")
 
+    def test_planted_corpus_line_stops_the_push(self):
+        h0 = self.head()
+        self.plant("docs/notes.md", "notes\n" + self.title + "\n")
+        code, out = self.run_sync(push=True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("corpus title", out)
+        self.assertEqual(self.head(), h0)
 
+    def test_planted_ledger_line_stops_the_push(self):
+        h0 = self.head()
+        self.plant("data/sample.json", LEDGER_LINE + "\n")
+        code, out = self.run_sync(push=True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("ledger event shape", out)
+        self.assertEqual(self.head(), h0)
 
+    def test_critic_planted_files_each_stop_the_push(self):
+        h0 = self.head()
+        n = planted(lambda *_: None)
+        for k in range(n):
+            with self.subTest(case=k):
+                mk = os.path.join(self.tmp, "mk%d" % k)                    # a fresh marketplace per case
+                shutil.copytree(self.mk, mk)
 
+                def put(name, b, mk=mk):
+                    p = os.path.join(mk, name)
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(p, "wb") as f:
+                        f.write(b)
+                planted(put, only=k)
+                home = os.path.join(self.tmp, "home%d" % k)
+                os.makedirs(os.path.join(home, "_harness"))
+                os.rename(mk, os.path.join(home, "_harness", "marketplace"))
+                shutil.copy(os.path.join(self.home, "_harness", "wake.py"), os.path.join(home, "_harness", "wake.py"))
+                env = dict(self.env, HARNESS_HOME=home)
+                r = subprocess.run(["/bin/sh", os.path.join(HERE, "..", "scripts", "hatstand-sync.sh"), "--push"],
+                                   capture_output=True, text=True, env=env)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("STOP", r.stderr)
+                self.assertNotIn("hooks self-check", r.stderr)          # the guard stopped it, not a missing hook
+        self.assertEqual(self.head(), h0)
+
+    def test_without_harness_home_the_sync_stops(self):
+        """0.24.0 item 17 (rule 5e): the script has no built-in home path any more; without HARNESS_HOME nothing is pushed."""
+        h0 = self.head()
+        self.env = {k: v for k, v in self.env.items() if k != "HARNESS_HOME"}
+        code, out = self.run_sync(push=True)
+        self.assertEqual(code, 1, out)
+        self.assertIn("HARNESS_HOME is not set", out)
+        self.assertEqual(self.head(), h0)
 
     def stub_git(self, fail):
         """A git on PATH that fails only the named call and passes everything else to the real git."""
@@ -295,11 +356,48 @@ class SyncScript(unittest.TestCase):
         os.chmod(os.path.join(d, "git"), 0o755)
         self.env = dict(self.env, PATH=d + os.pathsep + self.env.get("PATH", ""), STUB_FAIL=fail)
 
+    def test_failing_git_name_list_stops(self):
+        """envoy m-5af8e7c4a480: a failing git must not hand the guard an empty list (the sync went on before)."""
+        h0 = self.head()
+        self.plant("data/sample.json", LEDGER_LINE + "\n")
+        self.stub_git("names")
+        code, out = self.run_sync(push=True)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("checker: git diff failed", out)                     # 0.24.0 item 17: the checker lists the staged blobs
+        self.assertEqual(self.head(), h0)
 
+    def test_failing_blob_reader_stops_the_check(self):
+        """0.24.0 item 17: the checker reads staged blobs with git cat-file; if that fails, every name is a STOP."""
+        h0 = self.head()
+        self.plant("leak.txt", "value " + "gh" + "p_" + "x" * 36 + "\n")
+        self.stub_git("diff")
+        code, out = self.run_sync(push=True)
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("staged file the guard cannot read", out)
+        self.assertEqual(self.head(), h0)
 
+    def test_stub_passes_other_calls(self):
+        self.stub_git("none")
+        code, out = self.run_sync()
+        self.assertEqual(code, 0, out)
 
+    def test_new_secret_patterns(self):
+        for leak in ("sk-" + "proj-" + "a" * 20, "AI" + "za" + "b" * 35, "AS" + "IA" + "C" * 16, "gh" + "s_" + "d" * 36):
+            with self.subTest(leak=leak[:6]):
+                self.plant("leak.txt", "value " + leak + "\n")
+                code, out = self.run_sync()
+                self.assertEqual(code, 1, out)
+                self.assertIn("rule 5d credential", out)                  # 0.24.0 item 17: the patterns moved to the guard
 
+    def test_task_words_are_not_secrets(self):
+        self.plant("notes.md", "see task-notification-handling-rules and ask-for-approval-before-publishing\n")
+        code, out = self.run_sync()
+        self.assertEqual(code, 0, out)
 
+    def test_header_states_the_rule(self):
+        with open(os.path.join(HERE, "..", "scripts", "hatstand-sync.sh")) as f:
+            head = f.read(3000)
+        self.assertIn("NEVER published to Hatstand", head)
 
 
 # ---------------------------------------------------------------- R-098

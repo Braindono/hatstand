@@ -248,9 +248,42 @@ class Tags(unittest.TestCase):
     def tags(self):
         return sorted(git("--git-dir", self.bare, "tag", "-l").split())
 
+    def test_a_new_version_gets_one_annotated_tag_and_a_resync_none(self):
+        code, out = self.sync()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.tags(), ["demo-v1.0.0", "other-v0.5.0"])
+        self.assertEqual(git("--git-dir", self.bare, "cat-file", "-t", "refs/tags/demo-v1.0.0").strip(), "tag")      # annotated
+        code, out = self.sync()
+        self.assertIn("no changes", out)
+        self.assertNotIn("tagged", out)
+        self.assertEqual(self.tags(), ["demo-v1.0.0", "other-v0.5.0"])
+        first = git("--git-dir", self.bare, "rev-list", "-n1", "demo-v1.0.0").strip()
+        self.version("demo", "1.1.0")
+        code, out = self.sync()
+        self.assertEqual(out.count("hatstand: tagged"), 1, out)
+        self.assertEqual(self.tags(), ["demo-v1.0.0", "demo-v1.1.0", "other-v0.5.0"])
+        self.assertEqual(git("--git-dir", self.bare, "rev-list", "-n1", "demo-v1.0.0").strip(), first)               # the old tag did not move
+        self.assertNotEqual(git("--git-dir", self.bare, "rev-list", "-n1", "demo-v1.1.0").strip(), first)
+        self.assertEqual(git("--git-dir", self.bare, "for-each-ref", "--format=%(refname)", "refs/heads").split(), ["refs/heads/main"])                          # no branches
 
+    def test_a_dry_run_creates_no_tag(self):
+        code, out = self.sync(push=False)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.tags(), [])
+        self.assertNotIn("tagged", out)
 
+    def test_an_untagged_version_with_no_file_change_is_tagged_on_a_push(self):
+        self.sync()
+        git("--git-dir", self.bare, "tag", "-d", "other-v0.5.0")
+        code, out = self.sync()
+        self.assertIn("hatstand: tagged other-v0.5.0", out)
+        self.assertEqual(self.tags(), ["demo-v1.0.0", "other-v0.5.0"])
 
+    def test_a_bad_version_string_is_skipped(self):
+        self.version("other", "0.5.0;touch x")
+        code, out = self.sync()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.tags(), ["demo-v1.0.0"])
 
 
 if __name__ == "__main__":

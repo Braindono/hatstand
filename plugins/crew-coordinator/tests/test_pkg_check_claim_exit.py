@@ -19,6 +19,10 @@ class PkgCheckTests(unittest.TestCase):
         with open(os.path.join(self.plug, ".claude-plugin", "plugin.json"), "w") as f:
             json.dump({"name": "dummy", "version": ver}, f)
 
+    def test_matching_pkg_publishes(self):
+        a = self.h.send(self.envoy, "operator", f"ACCEPT sha={self.sha[:12]}")["id"]
+        out = self.h.publish_release(self.plug, pkg=self.pkg, accept=a)
+        self.assertEqual(out["version"], "1.0.0")
 
     def test_stale_pkg_refused_writes_nothing(self):
         # the real case: tree already moved on (new content), --pkg is the older package

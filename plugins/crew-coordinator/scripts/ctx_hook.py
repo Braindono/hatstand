@@ -33,7 +33,7 @@ HAIKU_WINDOW = 200000                      # informational only (Haiku is silent
 LEGACY_CTX_KEYS = ("ctx_table", "ctx_window_by_model")   # ignored since 0.17.0
 # 0.16.3: roles that run with a 1M window on any surface and model (operator 10-23). fnmatch on the CURRENT role name;
 # config ctx_role_windows replaces this map (an empty map switches the feature off).
-DEFAULT_ROLE_WINDOWS = {}   # public build: no built-in roles; set ctx_role_windows in config   # 0.19.0 (D-046db)
+DEFAULT_ROLE_WINDOWS = {"*-coder": 1000000, "envoy": 1000000, "curator": 1000000, "harness-critic": 1000000}   # 0.19.0 (D-046db)
 CURRENT_ROLE = None      # set per hook call from the session state file (role parsed from the harness banner)
 COLD_S = 3600
 STEWARD = ("[scheduled] corpus-steward pass", "[scheduled] steward pass")   # 0.16.0: both prompts (the schedule is renamed later)

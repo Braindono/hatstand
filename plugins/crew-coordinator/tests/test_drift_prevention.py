@@ -74,8 +74,35 @@ class BuildTests(Base):
 
 
 class PublishTests(Base):
+    def test_publish_builds_marketplace_notice_and_verifies(self):
+        r = self.publish()
+        self.assertEqual(r["version"], "1.0.0")
+        self.assertTrue(r["verify"]["ok"], r["verify"])
+        self.assertEqual(r["notice"], "sent")
+        pkg = os.path.join(self.tmp, "src", "dummy-1.0.0.plugin")
+        self.assertTrue(os.path.isfile(pkg))
+        self.assertEqual(r["pkg_sha"], H.file_sha(pkg)[:12])
+        mj = json.load(open(os.path.join(self.home, "_harness", "marketplace", ".claude-plugin", "marketplace.json")))
+        self.assertEqual([(p["name"], p["version"]) for p in mj["plugins"]], [("dummy", "1.0.0")])
+        self.assertTrue(os.path.isfile(os.path.join(self.home, "_harness", "marketplace", "plugins", "dummy", "scripts", "a.py")))
+        notes = [m for m in self.h.state().messages.values() if m["kind"] == "notice"]
+        self.assertEqual(notes[-1]["body"], "dummy 1.0.0 published, reload to load")
+        self.assertIn(self.peer, notes[-1]["to_resolved"])
+        self.assertFalse(os.path.exists(os.path.join(self.home, "_harness", "marketplace.prev")))
 
+    def test_rebuild_sha_matches_accept(self):
+        r = self.publish()
+        self.assertEqual(H.bytes_sha(H.build_package(self.plug))[:12], r["pkg_sha"])
 
+    def test_dry_run_writes_nothing(self):
+        acc = self.accept_for(self.plug)
+        n = self.n_events()
+        r = self.h.publish_release(self.plug, accept=acc, build=True, dry_run=True)
+        self.assertTrue(r["dry_run"])
+        self.assertEqual(self.n_events(), n)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "src", "dummy-1.0.0.plugin")))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "_harness", "marketplace")))
+        self.assertEqual(self.h.registry(), {})
 
     def test_dry_run_with_override_logs_no_event(self):
         n = self.n_events()
@@ -96,6 +123,23 @@ class PublishTests(Base):
         self.assertEqual(self.h.registry(), {})
         self.assertFalse(os.path.exists(os.path.join(self.home, "_harness", "marketplace")))
 
+    def test_ledger_failure_rolls_marketplace_back(self):
+        self.publish()
+        write(os.path.join(self.plug, "scripts", "a.py"), "print(2)\n")
+        write(os.path.join(self.plug, ".claude-plugin", "plugin.json"), json.dumps({"name": "dummy", "version": "1.0.1"}))
+        acc = self.accept_for(self.plug)
+        real = self.h.store.append
+        def boom(etype, *a, **k):
+            if etype == "release.published":
+                raise OSError("disk")
+            return real(etype, *a, **k)
+        self.h.store.append = boom
+        with self.assertRaises(OSError):
+            self.h.publish_release(self.plug, accept=acc, build=True)
+        self.h.store.append = real
+        mj = json.load(open(os.path.join(self.home, "_harness", "marketplace", ".claude-plugin", "marketplace.json")))
+        self.assertEqual(mj["plugins"][0]["version"], "1.0.0")
+        self.assertEqual(self.h.registry()["dummy"]["v"], "1.0.0")
 
     def test_pkg_sha_required_even_with_override(self):
         with self.assertRaises(H.HarnessError):
@@ -104,8 +148,34 @@ class PublishTests(Base):
 
 
 class VerifyTests(Base):
+    def test_verify_ok_then_each_mismatch(self):
+        self.publish()
+        self.assertTrue(self.h.verify_plugins()["ok"])
+        mkt_json = os.path.join(self.home, "_harness", "marketplace", ".claude-plugin", "marketplace.json")
+        good = open(mkt_json).read()
+        j = json.loads(good); j["plugins"][0]["version"] = "0.9.0"
+        write(mkt_json, json.dumps(j))
+        v = self.h.verify_plugins()
+        self.assertFalse(v["ok"]); self.assertIn("marketplace version", v["problems"][0])
+        write(mkt_json, good)
+        write(os.path.join(self.plug, "scripts", "a.py"), "print('drift')\n")   # S moved after publish (F)
+        v = self.h.verify_plugins()
+        self.assertFalse(v["ok"])
+        self.assertTrue(any("source code" in p for p in v["problems"]))
+        self.assertTrue(any("source tree" in p for p in v["problems"]))
 
+    def test_package_replaced_by_hand_fails(self):
+        self.publish()
+        write(os.path.join(self.tmp, "src", "dummy-1.0.0.plugin"), "not the published bytes")
+        v = self.h.verify_plugins()
+        self.assertFalse(v["ok"]); self.assertTrue(any("pkg_sha" in p for p in v["problems"]))
 
+    def test_cli_verify_exit_codes(self):
+        self.publish()
+        os.environ["HARNESS_HOME"] = self.home
+        self.assertEqual(H.main(["--home", self.home, "verify", "--plugins-only"]) or 0, 0)
+        write(os.path.join(self.plug, "scripts", "a.py"), "print('drift')\n")
+        self.assertEqual(H.main(["--home", self.home, "verify", "--plugins-only"]), 1)
 
     def test_null_pkg_sha_fails(self):
         self.h.store.append("release.published", "human", {"name": "old", "kind": "plugin", "version": "1.0.0", "code": "ab",
@@ -115,11 +185,31 @@ class VerifyTests(Base):
 
 
 class FlagTests(Base):
+    def test_retired_ignored_and_external_never_required(self):
+        self.publish()
+        self.h.flag_release("dummy", retired=True, replaced_by="newer")
+        self.assertTrue(self.h.registry()["dummy"]["retired"])
+        self.assertEqual(self.h.registry()["dummy"]["replaced_by"], "newer")
+        st = self.h.state()
+        rows, worst = H.health_rows(st, self.peer, {}, True)
+        self.assertEqual(rows, [])
+        self.assertTrue(self.h.verify_plugins()["ok"])   # retired skipped
+        self.h.flag_release("cowork-plugin-management", external=True)
+        st = self.h.state()
+        rows, worst = H.health_rows(st, self.peer, {}, True)
+        self.assertEqual((rows, worst), ([], 0))
+        rows, _ = H.health_rows(st, self.peer, {"cowork-plugin-management": {"v": "1", "code": "x"}}, True)
+        self.assertIn("reg ext", rows[0][2])
+        self.assertTrue(json.load(open(os.path.join(self.home, "_harness", "registry.json")))["cowork-plugin-management"]["external"])
 
     def test_bad_names_rejected(self):
         with self.assertRaises(H.HarnessError):
             self.h.flag_release("Bad Name", retired=True)
 
+    def test_external_survives_republish(self):
+        self.h.flag_release("dummy", external=True)
+        self.publish()
+        self.assertTrue(self.h.registry()["dummy"].get("external"))
 
 
 class FleetAgeTests(unittest.TestCase):
@@ -144,6 +234,17 @@ class FleetAgeTests(unittest.TestCase):
 
 
 class RunningRowTests(Base):
+    def test_install_rebuild_reload_lines(self):
+        self.publish()
+        st = self.h.state()
+        L = H.drift_lines(st, self.peer, {"dummy": "0.9.0"}, "harness-local")
+        self.assertTrue(L["flags"][0].startswith("install ▼ dummy 0.9.0 -> 1.0.0: claude plugin marketplace update harness-local"))
+        self.assertIn("src=", L["lines"][0]); self.assertIn("installed=0.9.0", L["lines"][0])
+        L = H.drift_lines(st, self.peer, {"dummy": "1.0.0"})
+        self.assertEqual(L["flags"], [])
+        write(os.path.join(self.plug, "scripts", "a.py"), "print('new')\n")
+        L = H.drift_lines(st, self.peer, {"dummy": "1.0.0"})
+        self.assertTrue(L["flags"][0].startswith("rebuild"))
 
     def test_installed_reader(self):
         p = os.path.join(self.tmp, "ip.json")
@@ -163,8 +264,25 @@ class UpgradeTests(Base):
         os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
         return log
 
+    def test_nothing_behind(self):
+        self.publish()
+        p = self.h.upgrade_plan(installed={"dummy": "1.0.0"}, running={"dummy": "1.0.0"})
+        self.assertEqual([i["action"] for i in p["plugins"]], ["current"])
+        self.assertEqual((p["commands"], p["reload"]), ([], False))
 
+    def test_one_behind(self):
+        self.publish()
+        p = self.h.upgrade_plan(installed={"dummy": "0.9.0"})
+        self.assertEqual(p["plugins"][0]["action"], "update")
+        self.assertEqual(p["commands"], [["claude", "plugin", "marketplace", "update", "harness-local"],
+                                         ["claude", "plugin", "update", "dummy@harness-local"]])
+        self.assertTrue(p["reload"])
 
+    def test_installed_not_reloaded_is_reload_only(self):
+        self.publish()
+        p = self.h.upgrade_plan(installed={"dummy": "1.0.0"}, running={"dummy": "0.9.0"})
+        self.assertEqual(p["plugins"][0]["action"], "reload")
+        self.assertEqual(p["commands"], []); self.assertTrue(p["reload"])
 
     def test_bad_name_rejected(self):
         self.h.store.append("release.published", "human", {"name": "evil;rm -rf", "kind": "plugin", "version": "2", "code": "x",
@@ -187,12 +305,55 @@ class UpgradeTests(Base):
         p = self.h.upgrade_plan(installed={})
         self.assertIn("pkg_sha", p["plugins"][0]["reason"])
 
+    def test_publications_ordered_last(self):
+        for n in ("plugin-publications", "aaa"):
+            r = mk_plugin(self.tmp, n)
+            self.publish(r)
+        p = self.h.upgrade_plan(installed={})
+        self.assertEqual(p["commands"][-1][-1], "plugin-publications@harness-local")
 
+    def test_run_with_shim_and_failure_stops(self):
+        self.publish(mk_plugin(self.tmp, "aaa"))
+        self.publish(mk_plugin(self.tmp, "bbb"))
+        log = self.shim()
+        plan = self.h.upgrade_plan(installed={})
+        r = H.run_upgrade(plan)
+        self.assertTrue(r["ok"]); self.assertEqual(r["mode"], "run")
+        self.assertEqual(len(open(log).read().splitlines()), 1 + 3)   # auth status + marketplace update + 2 updates
+        os.remove(log)
+        self.shim(rc_for="update aaa")
+        r = H.run_upgrade(plan)
+        self.assertFalse(r["ok"]); self.assertFalse(r["reload"])
+        self.assertNotIn("bbb", open(log).read())
 
+    def test_dry_run_and_no_cli_print_block(self):
+        self.publish()
+        plan = self.h.upgrade_plan(installed={})
+        r = H.run_upgrade(plan, dry_run=True)
+        self.assertEqual(r["mode"], "print"); self.assertIn("claude plugin update dummy@harness-local", r["block"])
+        r = H.run_upgrade(plan, which=lambda n: None)
+        self.assertEqual(r["mode"], "print")
 
+    def test_probe_failure_falls_back_to_print_and_runs_nothing(self):
+        self.publish()
+        plan = self.h.upgrade_plan(installed={})
+        calls = []
+        def runner(argv):
+            calls.append(argv)
+            return types.SimpleNamespace(returncode=1 if argv[:3] == ["claude", "auth", "status"] else 0)
+        r = H.run_upgrade(plan, which=lambda n: "/usr/bin/claude", runner=runner)
+        self.assertEqual((r["mode"], r["ok"], r["ran"]), ("print", True, []))
+        self.assertIn("not logged in", r["why"])
+        self.assertEqual(calls, [["claude", "auth", "status"]])   # only the probe ran, no install command
 
 
 class NoticeAndVerifyNoteTests(Base):
+    def test_notice_one_short_line_to_live_agents_only(self):
+        r = self.publish()
+        notes = [m for m in self.h.state().messages.values() if m["kind"] == "notice"]
+        self.assertEqual(len(notes[-1]["body"].splitlines()), 1)
+        self.assertLessEqual(len(notes[-1]["body"]) // 4 + 1, 40)   # <=40 tokens, 4 chars/token
+        self.assertNotIn("group:all", notes[-1]["to"])
 
     def test_stale_agent_gets_no_notice(self):
         st = self.h.state()
@@ -200,6 +361,12 @@ class NoticeAndVerifyNoteTests(Base):
         live = H.live_peers(st, None, 12)
         self.assertNotIn(self.peer, [a["id"] for a in live])
 
+    def test_verify_not_yet_published_is_not_a_failure(self):
+        self.publish()
+        shutil.rmtree(os.path.join(self.home, "_harness", "marketplace"))
+        v = self.h.verify_plugins()
+        self.assertTrue(v["ok"], v)
+        self.assertIn("not yet published to the marketplace", v["notes"][0])
 
 
 if __name__ == "__main__":

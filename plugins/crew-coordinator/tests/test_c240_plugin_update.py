@@ -123,7 +123,7 @@ class T(unittest.TestCase):
 
     # ---- tests
     def test_t1_none_installed(self):
-        self.market(example_plugin_a=("0.2.13", "0.2.13"))
+        self.market(excellent_etiquette=("0.2.13", "0.2.13"))
         json.dump({"version": 2, "plugins": {"other@claude-plugins-official": []}},
                   open(os.path.join(self.home, ".claude", "plugins", "installed_plugins.json"), "w"))
         code, out = self.run_it("--apply")
@@ -132,28 +132,28 @@ class T(unittest.TestCase):
         self.assertEqual(self.calls(), [])
 
     def test_t2_dry_run_one_outdated(self):
-        self.market(example_plugin_a=("0.2.14", "0.2.14"))
-        self.inst(example_plugin_a="0.2.13")
+        self.market(excellent_etiquette=("0.2.14", "0.2.14"))
+        self.inst(excellent_etiquette="0.2.13")
         before = self.tree_hash(os.path.join(self.home, ".claude"))
         code, out = self.run_it()
         self.assertEqual(code, 10, out)
-        self.assertIn("example-plugin-a         0.2.13       0.2.14       update", out)
+        self.assertIn("excellent-etiquette      0.2.13       0.2.14       update", out)
         self.assertIn("claude plugin marketplace update harness-local", out)
-        self.assertIn("claude plugin update example-plugin-a@harness-local", out)
+        self.assertIn("claude plugin update excellent-etiquette@harness-local", out)
         self.assertEqual(self.calls(), [])
         self.assertEqual(self.tree_hash(os.path.join(self.home, ".claude")), before)
 
     def test_t3_apply_calls_in_order_and_logs(self):
-        self.market(example_plugin_a=("0.2.14", "0.2.14"))
-        self.inst(example_plugin_a="0.2.13")
-        self.to(example_plugin_a="0.2.14")
+        self.market(excellent_etiquette=("0.2.14", "0.2.14"))
+        self.inst(excellent_etiquette="0.2.13")
+        self.to(excellent_etiquette="0.2.14")
         code, out = self.run_it("--apply")
         self.assertEqual(code, 0, out)
         self.assertEqual(self.calls(), [["plugin", "marketplace", "update", "harness-local"],
-                                        ["plugin", "update", "example-plugin-a@harness-local"]])
-        self.assertIn("updated example-plugin-a: 0.2.13 -> 0.2.14", out)
+                                        ["plugin", "update", "excellent-etiquette@harness-local"]])
+        self.assertIn("updated excellent-etiquette: 0.2.13 -> 0.2.14", out)
         log = open(os.path.join(self.xh, "_logs", "plugin_update.log")).read().split("\t")
-        self.assertEqual(log[1:], ["example-plugin-a", "0.2.13", "0.2.14", "updated\n"])
+        self.assertEqual(log[1:], ["excellent-etiquette", "0.2.13", "0.2.14", "updated\n"])
 
     def test_t4_one_fails_the_other_updates(self):
         self.market(alpha=("1.1.0", "1.1.0"), beta=("2.1.0", "2.1.0"))
@@ -215,15 +215,15 @@ class T(unittest.TestCase):
         self.assertEqual(self.tree_hash(self.tmp), before)
 
     def test_t9_version_disagreement_blocks(self):
-        self.market(example_plugin_a=("0.2.14", "0.2.13"), beta=("2.1.0", "2.1.0"))
-        self.inst(example_plugin_a="0.2.12", beta="2.0.0")
+        self.market(excellent_etiquette=("0.2.14", "0.2.13"), beta=("2.1.0", "2.1.0"))
+        self.inst(excellent_etiquette="0.2.12", beta="2.0.0")
         code, out = self.run_it()
         self.assertEqual(code, 1, out)                                                # blocked beats pending
         self.assertIn("blocked: version disagrees: marketplace 0.2.14, plugin 0.2.13", out)
         self.to(beta="2.1.0")
         code, out = self.run_it("--apply")
         self.assertEqual(code, 1, out)
-        self.assertNotIn(["plugin", "update", "example-plugin-a@harness-local"], self.calls())
+        self.assertNotIn(["plugin", "update", "excellent-etiquette@harness-local"], self.calls())
         self.assertIn(["plugin", "update", "beta@harness-local"], self.calls())
 
     def test_t10_marketplace_points_elsewhere(self):
@@ -298,18 +298,18 @@ class T(unittest.TestCase):
 
     def test_fix1_a_newer_copy_in_another_scope_does_not_fail_the_check(self):
         """critic read 1: user scope 0.2.12, project scope 0.2.14 (a dev copy), marketplace 0.2.13; the update touches the user copy."""
-        self.market(example_plugin_a=("0.2.13", "0.2.13"))
+        self.market(excellent_etiquette=("0.2.13", "0.2.13"))
         p = os.path.join(self.home, ".claude", "plugins", "installed_plugins.json")
-        json.dump({"version": 2, "plugins": {"example-plugin-a@harness-local": [
+        json.dump({"version": 2, "plugins": {"excellent-etiquette@harness-local": [
             {"scope": "user", "installPath": os.path.join(self.tmp, "u"), "version": "0.2.12"},
             {"scope": "project", "installPath": os.path.join(self.tmp, "p"), "version": "0.2.14"}]}}, open(p, "w"))
         code, out = self.run_it()
         self.assertEqual(code, 10, out)
-        self.to(example_plugin_a="0.2.13")
-        self.mode(example_plugin_a="first_only")
+        self.to(excellent_etiquette="0.2.13")
+        self.mode(excellent_etiquette="first_only")
         code, out = self.run_it("--apply")
         self.assertEqual(code, 0, out)
-        self.assertIn("updated example-plugin-a: 0.2.12, 0.2.14 -> 0.2.13", out)
+        self.assertIn("updated excellent-etiquette: 0.2.12, 0.2.14 -> 0.2.13", out)
         code, out = self.run_it()
         self.assertEqual(code, 0, out)                                                # no copy below 0.2.13: current
 

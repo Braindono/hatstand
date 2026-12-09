@@ -147,7 +147,39 @@ class AfterTheMove(Base):
 
 @unittest.skipUnless(shutil.which("git") and shutil.which("rsync"), "git and rsync needed")
 class SyncDefaultHome(Base):
-    pass   # tests removed from the public cut (see public-cut-dropped-tests.txt)
+    def test_without_harness_home_the_sync_stops_even_when_the_new_home_exists(self):
+        """0.24.0 item 17 supersedes R-082 here: the sync no longer guesses a home from a built-in workspace path (rule 5e
+        refuses that path in shipped code). harness_admin op=hatstand_sync always sets HARNESS_HOME; a direct run must too."""
+        self.moved()
+        mk = os.path.join(self.new, "_harness", "marketplace")
+        os.makedirs(os.path.join(mk, "plugins", "demo", ".claude-plugin"))
+        os.makedirs(os.path.join(mk, ".claude-plugin"))
+        with open(os.path.join(mk, "plugins", "demo", ".claude-plugin", "plugin.json"), "w") as f:
+            f.write('{"name": "demo", "version": "2.0.0"}\n')
+        with open(os.path.join(mk, ".claude-plugin", "marketplace.json"), "w") as f:
+            f.write('{"plugins": []}\n')
+        with open(os.path.join(self.new, "_harness", "wake.py"), "w") as f:
+            f.write("print('wake')\n")
+        _env.guard_home(self.new)
+        bare = os.path.join(self.tmp, "hs.git")
+        g = lambda *a, cwd=None: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a],
+                                                cwd=cwd, capture_output=True, text=True, check=True)
+        g("init", "-q", "--bare", "-b", "main", bare)
+        seed = os.path.join(self.tmp, "seed")
+        g("init", "-q", "-b", "main", seed)
+        for d in ("plugins", "bin", ".claude-plugin"):
+            os.makedirs(os.path.join(seed, d))
+            open(os.path.join(seed, d, ".keep"), "w").close()
+        g("add", "-A", cwd=seed)
+        g("commit", "-q", "-m", "seed", cwd=seed)
+        g("push", "-q", bare, "main", cwd=seed)
+        env = {k: v for k, v in os.environ.items() if k != "HARNESS_HOME"}
+        env.update(HATSTAND_REPO="file://" + bare, GIT_CONFIG_GLOBAL=os.path.join(self.tmp, "gitconfig"))
+        r = subprocess.run(["/bin/sh", os.path.join(HERE, "..", "scripts", "hatstand-sync.sh")], capture_output=True,
+                           text=True, env=env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("HARNESS_HOME is not set", r.stderr)
+        self.assertNotIn("demo 2.0.0", r.stdout)
 
 
 if __name__ == "__main__":

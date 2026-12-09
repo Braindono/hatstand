@@ -77,6 +77,26 @@ class P(C.Base):
         self.bad("magnitude", self.plain, action="open", source={"msg_id": self.source()}, severity="S2", magnitude={"cost": 9})
 
     # P2
+    def test_p2_card(self):
+        x = self.open()
+        r = self.ca(self.plain, action="card", case=x, subject=self.plain, rationale="a" * 400 + "\nb")
+        card = [e for e in self.events("trace.card")][-1]["data"]
+        self.assertTrue(r["card"].startswith("TC-"))
+        self.assertEqual(card["source"], "self")
+        self.assertEqual(card["label"], "ledger events only")
+        self.assertTrue(card["preceding"] and all(p["seq"] <= self.case(x)["source_seq"] for p in card["preceding"]))
+        self.assertIn("message.sent", [p["type"] for p in card["preceding"]])           # a msg_id source: its message.sent seq
+        self.assertLessEqual(len(card["rationale"]), 300)
+        self.assertNotIn("\n", card["rationale"])
+        self.bad("unknown (args|or server-set keys).*preceding", self.plain, action="card", case=x, subject=self.plain, preceding=[])
+        other = self.reg(host="local_other")
+        self.bad("a peer card is written by", other, action="card", case=x, subject=self.plain)
+        self.assertEqual(self.ca(self.crit, action="card", case=x, subject=self.plain)["source"], "peer")
+        self.bad("no corpus entry", self.plain, action="card", case=x, subject=self.plain, rule_ids=["D-00000"])
+        self.bad("never content", self.plain, action="card", case=x, subject=self.plain, diff={"path": "a", "sha": "abcdef12", "content": "x"})
+        r2 = self.ca(self.plain, action="card", case=x, subject=self.plain, diff={"path": "scripts/a.py", "sha": "abcdef12"})
+        self.assertEqual([e for e in self.events("trace.card")][-1]["data"]["supersedes"], r["card"])
+        self.assertTrue(r2["card"].startswith("TC-"))
 
     # P3
     def test_p3_classify(self):

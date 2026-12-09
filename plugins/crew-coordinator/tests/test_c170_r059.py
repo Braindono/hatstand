@@ -16,7 +16,12 @@ class Line(unittest.TestCase):
     def setUp(self):
         C.CURRENT_ROLE = None
 
+    def test_role_in_the_list(self):
+        self.assertEqual(H.ctx_surface_line(None, "claude-opus-5-5", "ops-coder"),
+                         "ctx window: 1000k (role ops-coder), plan 700k, handoff 850k")
 
+    def test_old_role_name_resolves(self):
+        self.assertIn("1000k (role corpus-envoy)", H.ctx_surface_line(None, "claude-sonnet-5-5", "corpus-envoy"))
 
     def test_role_outside_the_list_and_no_role(self):
         self.assertEqual(H.ctx_surface_line(None, "claude-sonnet-5-5", "secretary"),
@@ -31,6 +36,10 @@ class Line(unittest.TestCase):
     def test_haiku_has_no_line(self):
         self.assertIsNone(H.ctx_surface_line(None, "claude-haiku-5-5", "ops-coder"))
 
+    def test_ctx_band_matches_hook_for_a_role(self):
+        self.assertEqual(H.ctx_band(700000, None, None, "claude-opus-5-5", "envoy"), "plan")
+        self.assertEqual(H.ctx_band(350000, None, None, "claude-opus-5-5", "secretary"), "plan")
+        self.assertEqual(H.ctx_band(349999, None, None, "claude-opus-5-5", "secretary"), "ok")
 
 
 if __name__ == "__main__":

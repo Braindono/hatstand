@@ -51,7 +51,7 @@ class T(unittest.TestCase):
         self.assertTrue(A.present(self.st))
 
     def test_real_hub_publish_results_verbatim(self):
-        ok = ("Published /path/to/hub-home/dist/index.html at https://claude.ai/artifact/EXAMPLE_HUB_ID (Version 105, version id 1795453942-64e0)\n\n"
+        ok = ("Published /path/to/hub-home/dist/index.html at https://claude.ai/artifact/Bh95vCZDid4tqAZog6EYP8 (Version 105, version id 1795453942-64e0)\n\n"
               "Stored \u2014 contract 0.2.87 (newest 0.2.98) \u00b7 capabilities mcp: host hub-renderer[6 tools]; assets; db; downloads \u00b7 readable by only you.\n\nWarning: unobserved host:hub-renderer interface")
         refused1 = ("Publish refused \u2014 nothing was merged or published: a newer version (1795451518-acee) published elsewhere (by another session, or by someone saving from the page itself) is live "
                     "and this publish was not built on it. That version now counts as viewed.")
@@ -74,7 +74,7 @@ class T(unittest.TestCase):
         other = dict(ADD, url="https://claude.ai/artifact/SomeOtherArtifact123456")
         self.assertIsNone(H.run({"tool_input": other, "tool_response": {"version": "9"}}, self.st))
         self.assertFalse(A.present(self.st))                                                              # not the Hub: ignored
-        hub = dict(ADD, url="https://claude.ai/artifact/EXAMPLE_HUB_ID")
+        hub = dict(ADD, url="https://claude.ai/artifact/Bh95vCZDid4tqAZog6EYP8")
         H.run({"tool_input": hub, "tool_response": {"version": "9"}}, self.st)
         self.assertTrue(A.present(self.st))
 

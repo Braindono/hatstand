@@ -15,9 +15,9 @@ import harness as H
 
 DEFAULT_CFG = os.path.join(HERE, "fixtures", "gates.default.json")
 TEST_SOURCES = [
-    {"label": "intake", "path": "Projects/Docs_Project/skills_repository.INTAKE.md"},
+    {"label": "intake", "path": "Projects/CV_Management/skills_repository.INTAKE.md"},
     {"label": "approved base r\u00e9sum\u00e9",
-     "path": "Projects/Docs_Project/Claude outputs/resumes/2026-10-21/Base/_build/content.json"},
+     "path": "Projects/CV_Management/Claude outputs/resumes/2026-10-21/Base/_build/content.json"},
     {"label": "secretary rules", "path": "Projects/Secretary/rules/*.md"},
 ]
 
@@ -35,10 +35,10 @@ class T(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp()
         r = cls.root = os.path.join(cls.tmp, "Claude")
-        w(r, "Projects/Docs_Project/Claude outputs/resumes/2026-10-21/Base/_build/content.json",
+        w(r, "Projects/CV_Management/Claude outputs/resumes/2026-10-21/Base/_build/content.json",
           json.dumps({"jobs": [{"company": "Acme", "dates": "Jul 2010 – Dec 2016",
                                 "title": "Staff Widget Engineer"}]}))
-        w(r, "Projects/Docs_Project/skills_repository.INTAKE.md",
+        w(r, "Projects/CV_Management/skills_repository.INTAKE.md",
           "# Intake\nDegree: BA Underwater Basket Studies\n")
         w(r, "Projects/Secretary/rules/a.md", "Nothing relevant here\n")
         cls.home = os.path.join(cls.tmp, "Exchange")
@@ -84,6 +84,13 @@ class T(unittest.TestCase):
     def ask(self, q):
         return {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": q}]}}
 
+    def test1_recorded(self):
+        out, _ = self.run_gate("pre", self.ask("Acme end date: Dec 2016 or Jan 2017?"))
+        d = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(d["permissionDecision"], "deny")
+        self.assertNotIn("Jul 2010 – Dec 2016", d["permissionDecisionReason"])     # labels and paths only, never an excerpt of the facts
+        self.assertIn("approved base résumé (", d["permissionDecisionReason"])
+        self.assertIn("_build/content.json", d["permissionDecisionReason"])
 
     def test2_marked(self):
         out, _ = self.run_gate("pre", self.ask(
@@ -94,7 +101,20 @@ class T(unittest.TestCase):
         out, _ = self.run_gate("pre", self.ask("Which color do you prefer for the Hub header?"))
         self.assertEqual(out, "")
 
+    def test4_sendusermessage(self):
+        msg = "Status update.\n\n## Your input needed\n1. Is your degree in Underwater Basket Studies\n2. Anything else\n"
+        out, _ = self.run_gate("pre", {"tool_name": "SendUserMessage", "tool_input": {"message": msg}})
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("intake (", out)
 
+    def test4b_harness_send(self):
+        msg = "What degree do you hold?"
+        ti = {"to": "operator", "message": msg}
+        out, _ = self.run_gate("pre", {"tool_name": "mcp__x__harness_send", "tool_input": ti})
+        self.assertIn("deny", out)
+        ti["to"] = "cv-management"
+        out, _ = self.run_gate("pre", {"tool_name": "mcp__x__harness_send", "tool_input": ti})
+        self.assertEqual(out, "")
 
     def transcript(self, text):
         p = os.path.join(self.tmp, "t.jsonl")
@@ -104,6 +124,10 @@ class T(unittest.TestCase):
                     "content": [{"type": "text", "text": text}]}}) + "\n")
         return p
 
+    def test5_stop_block(self):
+        p = self.transcript("Done. Confirm the title Staff Widget Engineer?")
+        out, _ = self.run_gate("stop", {"transcript_path": p})
+        self.assertEqual(json.loads(out)["decision"], "block")
 
     def test6_loop_guard(self):
         p = self.transcript("Done. Confirm the title Staff Widget Engineer?")
@@ -115,8 +139,25 @@ class T(unittest.TestCase):
         self.assertEqual(out, "")
         self.assertIn("ask_gate error", err)
 
+    def test8_session(self):
+        out, _ = self.run_gate("session", {"hook_event_name": "SessionStart"})
+        d = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(d["hookEventName"], "SessionStart")
+        self.assertIn("WHERE FACTS LIVE", d["additionalContext"])
+        self.assertEqual(len(d["additionalContext"].splitlines()), 6)
+        self.assertIn("Never ask the operator for a fact before searching these.", d["additionalContext"])
+        self.assertIn("approved base résumé", d["additionalContext"])
 
     # ---- config-driven behavior ----
+    def test9_config_edit_new_source(self):
+        q = self.ask("Is your favorite Fruit Mango?")
+        out, _ = self.run_gate("pre", q)
+        self.assertEqual(out, "")
+        w(self.root, "Projects/Exchange/extra.md", "Favorite Fruit: Mango\n")
+        cfg = self.cfg(lambda a: a["sources"].append({"label": "extra", "path": "Projects/Exchange/extra.md"}))
+        out, _ = self.run_gate("pre", q, cfg=cfg)
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("extra (", out)
 
     def test10_enabled_false(self):
         cfg = self.cfg(lambda a: a.update(enabled=False))
@@ -140,7 +181,7 @@ class T(unittest.TestCase):
 
     def test12_hub_header_real_like_fixtures(self):
         r = os.path.join(self.tmp, "Real")
-        w(r, "Projects/Docs_Project/skills_repository.json",
+        w(r, "Projects/CV_Management/skills_repository.json",
           json.dumps({"projects": [{"name": "Hub", "notes": "Hub header color is navy; Hub title bar"}]}))
         w(r, "Projects/Exchange/OPERATOR.md", "Hub: the Secretary Hub. Header preferences live in the Hub.\n")
         env = dict(os.environ, ASK_GATE_ROOTS=r, HOME=self.tmp, GATES_CONFIG=DEFAULT_CFG, HARNESS_HOME=self.home, HARNESS_STATE_DIR=self.tmp)
@@ -150,7 +191,18 @@ class T(unittest.TestCase):
                            text=True, env=env)
         self.assertEqual(p.stdout, "")
 
+    def test13_session_index_mentions_config(self):
+        out, _ = self.run_gate("session", {})
+        ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("gates.test.json", ctx)
+        self.assertIn("To add a source or rule, edit gates.json and append to history", ctx)
 
+    def test14_defaults_match_file(self):
+        sys.path.insert(0, HERE)
+        import ask_gate
+        c = json.load(open(DEFAULT_CFG, encoding="utf-8"))
+        for k, v in c["ask_gate"].items():                  # every key of the real gates.json equals the built-in default
+            self.assertEqual(v, ask_gate.DEFAULTS[k], k)
 
     # ---------------- 0.25.0 additions ----------------
     def harness_cfg(self, mode="enforce", extra_sources=None, enabled=True):
@@ -165,6 +217,18 @@ class T(unittest.TestCase):
     def events(self):
         return [e for e in H.Harness(self.home).store.read_all() if e["type"] == "hook.askgate"]
 
+    def test15_observe_never_denies_and_logs_verdict_tokens_role(self):
+        cfg = self.cfg(lambda a: a.update(mode="observe"))
+        before = len(self.events())
+        out, _ = self.run_gate("pre", self.ask("Acme end date: Dec 2016 or Jan 2017?"), cfg=cfg)
+        self.assertEqual(out, "")                                                 # observe: nothing printed, nothing denied
+        ev = self.events()[before:]
+        self.assertEqual([(e["data"]["verdict"], e["data"]["role"]) for e in ev], [("would_block", "secretary")])
+        self.assertGreater(ev[0]["data"]["tokens"], 0)
+        self.assertNotIn("Acme", json.dumps(ev[0]))                             # no question text in the event
+        p = self.transcript("Confirm the title Staff Widget Engineer?")
+        out, _ = self.run_gate("stop", {"transcript_path": p}, cfg=cfg)
+        self.assertEqual(out, "")                                                 # stop mode never blocks in observe
 
     def test16_the_default_mode_is_observe(self):
         import ask_gate
@@ -203,6 +267,14 @@ class T(unittest.TestCase):
         out, _ = self.run_gate("pre", q, cfg=self.harness_cfg(mode="observe"), sid="s-ops")
         self.assertEqual(out, "")
 
+    def test20_harness_enabled_false_allows_everything_and_the_session_index_is_not_injected(self):
+        out, _ = self.run_gate("session", {"hook_event_name": "SessionStart"}, cfg=self.harness_cfg(), sid="s-ops")
+        self.assertEqual(out, "")                                                 # no facts index in harness chats
+        out, _ = self.run_gate("session", {"hook_event_name": "SessionStart"}, cfg=self.harness_cfg(), sid="s-sec")
+        self.assertIn("WHERE FACTS LIVE", out)                                    # still there for the secretary
+        w(self.root, "Projects/Exchange/OPERATOR.md", "Zephyr budget fixed Pacific\n")
+        out, _ = self.run_gate("pre", self.ask("Zephyr budget and Pacific zone?"), cfg=self.harness_cfg(enabled=False), sid="s-ops")
+        self.assertEqual(out, "")
 
     def test21_stop_reads_at_most_the_last_400_kb(self):
         p = os.path.join(self.tmp, "big.jsonl")
@@ -249,6 +321,16 @@ class T(unittest.TestCase):
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "no-such-home")))
 
+    def test26_an_evaluated_and_allowed_question_logs_verdict_allow_with_zero_tokens(self):
+        cfg = self.cfg(lambda a: a.update(mode="observe"))
+        before = len(self.events())
+        out, _ = self.run_gate("pre", self.ask("Which color do you prefer for the Hub header?"), cfg=cfg)
+        self.assertEqual(out, "")
+        ev = self.events()[before:]
+        self.assertEqual([(e["data"]["verdict"], e["data"]["tokens"]) for e in ev], [("allow", 0)])
+        before = len(self.events())
+        self.run_gate("pre", {"tool_name": "mcp__x__harness_send", "tool_input": {"to": "operator", "body": "No question."}}, cfg=cfg)
+        self.assertEqual(len(self.events()), before)                                # nothing evaluated: nothing logged
 
     def test27_a_decimal_point_does_not_split_a_question(self):
         import ask_gate
@@ -256,6 +338,19 @@ class T(unittest.TestCase):
         self.assertEqual(ask_gate.extract_questions("Is the pi value 3.14?"), ["Is the pi value 3.14?"])
         self.assertEqual(ask_gate.extract_questions("Done. Is version 2.5.1 ok? Fine."), ["Is version 2.5.1 ok?"])
 
+    def test28_the_career_defaults_use_globs_and_the_fixture_matches(self):
+        import ask_gate
+        paths = [s["path"] for s in ask_gate.DEFAULTS["sources"]]
+        self.assertIn("Projects/CV_Management/*skills_repository.json", paths)
+        self.assertIn("Projects/CV_Management/*skills_repository.INTAKE.md", paths)
+        c = json.load(open(DEFAULT_CFG, encoding="utf-8"))
+        self.assertEqual(c["ask_gate"]["sources"], ask_gate.DEFAULTS["sources"])
+        r = os.path.join(self.tmp, "GlobRoot")
+        w(r, "Projects/CV_Management/old_skills_repository.json", json.dumps({"x": "Quartz"}))     # an older prefixed name still resolves
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"ASK_GATE_ROOTS": r}):
+            found = ask_gate.resolve("Projects/CV_Management/*skills_repository.json")
+        self.assertEqual([os.path.basename(f) for f in found], ["old_skills_repository.json"])
 
 
 if __name__ == "__main__":

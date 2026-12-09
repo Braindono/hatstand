@@ -39,28 +39,63 @@ class Base(unittest.TestCase):
 
 
 class Table(Base):
+    def test_role_in_the_1m_list_any_model_any_surface(self):
+        for m in (SONNET, OPUS, "claude-fable-5-1"):
+            for path in (CODE_PATH, COWORK_PATH, None, "/somewhere/else.jsonl"):
+                self.assertEqual(self.lim(m, path, "ops-coder"), (1000000, 700000, 850000), (m, path))
 
     def test_other_role_or_no_role_gets_500k_any_model_any_surface(self):
-        for role in ("secretary", "writer", None):
+        for role in ("secretary", "letters-manager", None):
             for m in (SONNET, OPUS, "claude-other-1"):
                 for path in (CODE_PATH, COWORK_PATH, None):
                     self.assertEqual(self.lim(m, path, role), (500000, 350000, 425000), (role, m, path))
 
+    def test_surface_env_no_longer_changes_the_window(self):
+        for surf in ("code", "chat", "cowork"):
+            os.environ["HARNESS_SURFACE"] = surf
+            self.assertEqual(self.lim(SONNET, None, "secretary"), (500000, 350000, 425000), surf)
+            self.assertEqual(self.lim(OPUS, None, "envoy"), (1000000, 700000, 850000), surf)
 
+    def test_no_config_file(self):
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "_harness")))
+        self.assertEqual(self.lim(SONNET, CODE_PATH, "curator"), (1000000, 700000, 850000))
 
     def test_no_per_model_table_left(self):
         self.assertFalse(hasattr(H, "CTX_TABLE"))
 
 
 class Overrides(Base):
-    pass   # tests removed from the public cut (see public-cut-dropped-tests.txt)
+    def test_legacy_model_keys_are_ignored(self):
+        self.config({"ctx_window_by_model": {SONNET: 250000}, "ctx_table": {SONNET: {"window": {"code": 800000}}}})
+        self.assertEqual(self.lim(SONNET, CODE_PATH, "secretary"), (500000, 350000, 425000))
+        self.assertEqual(self.lim(SONNET, CODE_PATH, "envoy"), (1000000, 700000, 850000))
 
+    def test_default_window_from_config(self):
+        self.config({"ctx_window": 400000})
+        self.assertEqual(self.lim(SONNET, None, "secretary"), (400000, 280000, 340000))
+        self.assertEqual(self.lim(SONNET, None, "envoy")[0], 1000000)   # the role window is not the default
 
+    def test_absolute_token_override(self):
+        self.config({"ctx_plan_tokens": 100000, "ctx_handoff_tokens": 150000})
+        self.assertEqual(self.lim(SONNET, CODE_PATH, "envoy"), (1000000, 100000, 150000))
 
+    def test_zero_tokens_do_not_turn_off(self):
+        self.config({"ctx_plan_tokens": 0, "ctx_handoff_tokens": 0})
+        self.assertEqual(self.lim(SONNET, CODE_PATH, "envoy"), (1000000, 700000, 850000))
 
+    def test_shares_from_config_apply_to_every_role(self):
+        self.config({"ctx_plan": 0.7, "ctx_handoff": 0.85})
+        self.assertEqual(self.lim(SONNET, CODE_PATH, "envoy"), (1000000, 700000, 850000))
+        self.assertEqual(self.lim(SONNET, None, "secretary"), (500000, 350000, 425000))
 
 
 class Bands(Base):
+    def test_band_for_uses_the_role_window(self):
+        H.CURRENT_ROLE = None
+        self.assertEqual(H.band_for(699999, model=SONNET, path=CODE_PATH, role="envoy")[0], "ok")
+        self.assertEqual(H.band_for(700000, model=SONNET, path=CODE_PATH, role="envoy")[0], "plan")
+        self.assertEqual(H.band_for(850000, model=SONNET, path=CODE_PATH, role="envoy")[0], "now")
+        self.assertEqual(H.band_for(350000, model=SONNET, path=CODE_PATH)[0], "plan")    # no role: the 500k window
 
     def test_haiku_silent_at_any_size(self):
         for n in (1000, 90000, 120000, 190000, 400000):

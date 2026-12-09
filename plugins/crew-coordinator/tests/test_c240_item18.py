@@ -50,6 +50,16 @@ class Item18(C.Base):
         return inp
 
     # RL1
+    def test_rl1_the_claimers_next_three_results_start_with_the_same_doline_until_it_reports(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        lines = [self.first_line(a) for _ in range(3)]
+        self.assertTrue(lines[0].startswith("Do: SendMessage to local_cur: Mail %s" % mid), lines[0])
+        self.assertEqual(len(set(lines)), 1)
+        self.assertEqual(len(self.ev("nudge.relay_claim")), 1)                     # the same claim, never a new one
+        D.record_result(self.h, a, mid, "delivered", EV)
+        self.assertNotIn("Do: SendMessage", self.first_line(a))
 
     # RL2
     def test_rl2_a_read_before_any_claim_closes_the_relay(self):
@@ -66,10 +76,38 @@ class Item18(C.Base):
         self.assertEqual(self.ev("nudge.miss"), [])                                # and a read-closed offer gets no spurious miss
         self.assertEqual(len(self.ev("relay.closed")), 1)
 
+    def test_rl2_a_read_after_the_claim_stops_the_repeat(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        self.assertIn(mid, self.first_line(a))
+        self.call("harness_inbox", agent=self.cur)
+        self.assertNotIn("Do: SendMessage", self.first_line(a))
+        self.assertEqual(self.ev("nudge.relay_released"), [])                      # no release, no re-offer
 
     # RL3
+    def test_rl3_a_timed_out_claimers_late_report_is_accepted_once(self):
+        a, b = self.holders("envoy", "harness-critic")
+        mid = self.nudge()
+        self.ask(mid)
+        self.assertIn(mid, self.poll(a))
+        self.assertIn(mid, D.claim_relay(self.h, b, now=time.time() + D.RELAY_CLAIM_S + 5))
+        self.assertTrue(D.record_result(self.h, a, mid, "delivered", EV).get("reported"))
+        self.assertTrue(D.record_result(self.h, b, mid, "delivered", EV).get("already_reported"))
+        with self.assertRaisesRegex(H.HarnessError, "an agent that claimed its relay"):
+            D.record_result(self.h, self.reg("ops-coder", "local_oc"), mid, "delivered", EV)
 
     # RL4
+    def test_rl4_held_with_delivery_queued_is_accepted(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        self.poll(a)
+        with self.assertRaises(H.HarnessError):
+            D.record_result(self.h, a, mid, "held", EV)                            # held needs delivery: queued
+        self.assertTrue(D.record_result(self.h, a, mid, "held", HELD).get("reported"))
+        r = self.ev("nudge.result")[-1]
+        self.assertEqual((r["outcome"], r["evidence"]["delivery"]), ("held", "queued"))
 
     # RL5
     def test_rl5_the_sender_hears_only_after_10_min_unclaimed_and_unread(self):
@@ -86,8 +124,35 @@ class Item18(C.Base):
         self.call("harness_inbox", agent=self.cur)
         self.assertEqual(D.relay_notice_lines(self.h, self.h.state(), self.cloud, now=time.time() + 11 * 60), [])
 
+    def test_rl5_a_claimed_relay_gives_no_notice(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        self.poll(a)
+        self.assertEqual(D.relay_notice_lines(self.h, self.h.state(), self.cloud, now=time.time() + 11 * 60), [])
 
     # RL6
+    def test_rl6_cowork_to_cowork_rings_the_recipients_verified_routine(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_HOST_SESSION_ID": ""}):
+            ds = self.reg("design-system", None)
+        a, b = self.holders("envoy", "harness-critic")
+        self.call("harness_admin", agent=ds, op="wake_register", args={"trigger": T9, "session": S9})
+        self.call("harness_admin", agent=a, op="wake_verify", args={"trigger": T9, "prompt": "Run harness_inbox.", "enabled": True,
+                                                                    "session": S9, "kind": "run_once", "run_at": YEAR2})
+        n = self.call("harness_send", agent=self.cloud, to="role:design-system", body="b", subject="s", kind="task")["nudge"]
+        self.assertIn(T9, n["do"])
+        r = D.record_result(self.h, self.cloud, n["msg_id"], "skipped", "no_remotetrigger")   # a Cowork sender has no RemoteTrigger
+        self.assertTrue(r.get("relay_requested"), r)
+        self.assertEqual(r["nudge"], "relay requested (Cowork to Cowork)")
+        line = D.claim_relay(self.h, b)
+        self.assertTrue(line.startswith("Do: RemoteTrigger action=run trigger_id=%s" % T9), line)
+        self.assertIn("run with no body", line)
+        with self.assertRaisesRegex(H.HarnessError, "reports the run result's fields"):
+            D.record_result(self.h, b, n["msg_id"], "woke", "HTTP 200")
+        res = D.record_result(self.h, b, n["msg_id"], "woke", "HTTP 200",
+                              fire={"prompt": "Run harness_inbox.", "enabled": True, "session": S9})
+        self.assertTrue(res.get("reported"))
+        self.assertEqual(self.ev("nudge.result")[-1]["status"], 200)
 
     # fix round 2 (envoy m-74dd4985787a): with no verified routine, a relay falls back to a legacy pin in the ok state only
     def legacy_cowork(self, kind="recurring"):
@@ -100,6 +165,15 @@ class Item18(C.Base):
         n = self.call("harness_send", agent=self.cloud, to="role:design-system", body="b", subject="s", kind="task")["nudge"]
         return n, D.record_result(self.h, self.cloud, n["msg_id"], "skipped", "no_remotetrigger")
 
+    def test_fix2_an_ok_legacy_pin_is_a_relay_target_and_needs_no_fields(self):
+        self.legacy_cowork()
+        a, = self.holders("envoy")
+        n, r = self.cowork_relay()
+        self.assertTrue(r.get("relay_requested"), r)
+        line = D.claim_relay(self.h, a)
+        self.assertTrue(line.startswith("Do: RemoteTrigger action=run trigger_id=%s" % C.TRIG), line)
+        self.assertNotIn("prompt:", line)
+        self.assertTrue(D.record_result(self.h, a, n["msg_id"], "woke", "HTTP 200").get("reported"))
 
     def test_fix2_a_stale_legacy_pin_is_not_a_relay_target(self):
         ds = self.legacy_cowork()
@@ -109,6 +183,16 @@ class Item18(C.Base):
         self.assertNotIsInstance(n, dict)                                             # no route at all; nothing to relay
         self.assertEqual(self.ev("nudge.relay_offer"), [])
 
+    def test_fix2_a_spent_run_once_legacy_pin_is_not_a_relay_target(self):
+        self.legacy_cowork(kind="run_once")
+        a, = self.holders("envoy")
+        n, _ = self.cowork_relay()
+        D.claim_relay(self.h, a)
+        D.record_result(self.h, a, n["msg_id"], "woke", "HTTP 200")                    # the one run spends it
+        self.call("harness_inbox", agent=self.h.state().role_holder("design-system"))
+        self.assertEqual(D.wake_pin_state(self.h.state(), "design-system", self.h)[1], "spent")
+        st = self.h.state()
+        self.assertIsNone(D._relay_target(self.h, st, {"to": [st.role_holder("design-system")], "hids": [None]}))
 
     def test_fix2_a_pending_registration_keeps_the_legacy_pin_as_a_target(self):
         ds = self.legacy_cowork()
@@ -117,8 +201,27 @@ class Item18(C.Base):
         self.assertEqual(D._relay_target(self.h, st, {"to": [ds], "hids": [None]}), (ds, None, C.TRIG))
 
     # fix round 2 (critic m-24a05fd9f266): a rewake's mail has a woke result; the hook still claims it until it is read or claimed
+    def test_fix2_the_hook_claims_a_rewake_whose_mail_has_a_result(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.h.store.append("nudge.result", self.cloud, {"msg": mid, "msg_id": mid, "by": self.cloud, "for": self.cloud,
+                                                          "outcome": "woke", "reason": "HTTP 200", "status": 200})
+        self.rewake_offer(mid)
+        self.assertIsNone(CH.relay_hook(self.hook_inp(a)))                        # 0.25.0 (item 23): a hook never claims
+        self.assertEqual(self.ev("nudge.relay_claim"), [])
+        self.assertIn("Rewake 1 of 2", D.attach_relay(self.h, a, {"text": "x"})["text"])   # the holder's own harness result does
+        self.call("harness_inbox", agent=self.cur)
 
     # RL7
+    def test_rl7_a_read_call_deep_in_a_long_turn_carries_the_claimed_doline(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        self.assertIsNone(CH.relay_hook(self.hook_inp(a)))                          # 0.25.0 (item 23): never from a hook
+        self.assertEqual(self.ev("nudge.relay_claim"), [])
+        line = D.attach_relay(self.h, a, {"text": "x"})["text"]                     # only in the claiming holder's own harness result
+        self.assertTrue(line.startswith("Do: SendMessage to local_cur: Mail %s" % mid), line)
+        self.assertEqual([d["by"] for d in self.ev("nudge.relay_claim")], [a])
 
     def test_rl7_main_puts_it_first_in_additional_context(self):
         a, = self.holders("envoy")
@@ -135,6 +238,14 @@ class Item18(C.Base):
         self.assertIsNone(CH.relay_hook(self.hook_inp(a)))
         self.assertEqual(self.ev("nudge.relay_claim"), [])
 
+    def test_rl7_guard_an_answered_or_read_relay_costs_the_hook_no_import(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        self.poll(a)
+        D.record_result(self.h, a, mid, "delivered", EV)
+        with mock.patch.object(H, "Harness", side_effect=AssertionError("the hook built a Harness")):
+            self.assertIsNone(CH.relay_hook(self.hook_inp(a, sid="s-other")))
 
     # fix round 1 (critic m-fef22c88e380 blocker 1): a read or claimed rewake is closed for the hook; a busy lock is skipped
     def rewake_offer(self, mid, key_n=1):
@@ -158,6 +269,12 @@ class Item18(C.Base):
         with mock.patch.object(H, "Harness", side_effect=AssertionError("the hook built a Harness")):
             self.assertIsNone(CH.relay_hook(self.hook_inp(a)))
 
+    def test_fix1_an_unread_unclaimed_rewake_is_still_claimed(self):
+        a, = self.holders("envoy")
+        mid = self.call("harness_send", agent=self.plain, to="role:curator", body="b", subject="s", kind="task")["id"]
+        self.rewake_offer(mid)
+        self.assertIsNone(CH.relay_hook(self.hook_inp(a)))
+        self.assertIn("Rewake 1 of 2", D.attach_relay(self.h, a, {"text": "x"})["text"])
 
     def test_fix1_a_busy_ledger_lock_is_skipped_not_waited_on(self):
         import fcntl
@@ -173,9 +290,40 @@ class Item18(C.Base):
         self.assertIsNone(CH.relay_hook(self.hook_inp(a)))                           # 0.25.0 (item 23): the hook never claims
 
     # RL8
+    def test_rl8_the_hook_repeats_at_most_once_per_2_min_and_stops_after_the_report(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        t0 = time.time()
+        with mock.patch.object(D, "RELAY_CLAIM_S", 900):                           # a long claim, to see the repeat step
+            self.assertIn(mid, D.hook_relay_line(self.h, a, now=t0))
+            self.assertIsNone(D.hook_relay_line(self.h, a, now=t0 + 60))
+            self.assertIn(mid, D.hook_relay_line(self.h, a, now=t0 + 125))
+            self.assertIsNone(D.hook_relay_line(self.h, a, now=t0 + 130))
+            D.record_result(self.h, a, mid, "delivered", EV)
+            self.assertIsNone(D.hook_relay_line(self.h, a, now=t0 + 300))
+        self.assertEqual(len(self.ev("nudge.relay_claim")), 1)
 
+    def test_rl8_the_hook_stops_after_the_recipient_reads(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        t0 = time.time()
+        with mock.patch.object(D, "RELAY_CLAIM_S", 900):
+            self.assertIn(mid, D.hook_relay_line(self.h, a, now=t0))
+            self.call("harness_inbox", agent=self.cur)
+            self.assertIsNone(D.hook_relay_line(self.h, a, now=t0 + 200))
 
     # RL9
+    def test_rl9_a_helper_subagents_tool_calls_never_claim(self):
+        a, = self.holders("envoy")
+        mid = self.nudge()
+        self.ask(mid)
+        self.assertIsNone(CH.relay_hook(self.hook_inp(a, agent_id="agent-helper-1")))
+        self.assertIsNone(CH.relay_hook(self.hook_inp(a, transcript_path="/x/projects/p/s-main/subagents/agent-1.jsonl")))
+        self.assertEqual(self.ev("nudge.relay_claim"), [])
+        self.assertIsNone(CH.relay_hook(self.hook_inp(a)))                           # 0.25.0 (item 23): nor does the holder's own hook
+        self.assertIn(mid, D.attach_relay(self.h, a, {"text": "x"})["text"])         # its next harness result does
 
     # timers (spec section 4 point 7, v3 nb 1)
     def test_timers(self):

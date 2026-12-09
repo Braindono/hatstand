@@ -11,7 +11,6 @@ if not os.environ.get("CC_TEST_ISOLATED"):
     os.environ["HOME"] = _root
     os.environ["HARNESS_STATE_DIR"] = os.path.join(_root, "state")
     os.environ["CC_TEST_ISOLATED"] = _root
-    os.environ["HARNESS_HUB_ARTIFACT_ID"] = "EXAMPLE_HUB_ID"       # public build: the attach hook knows the Hub only from this setting
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     os.environ["GIT_CONFIG_NOSYSTEM"] = "1"       # 0.24.0 item 17: no test reads the machine's system git config
     # 0.16.1 item 8: the release-scope gate is on in production; the existing publish tests run with it switched off in the

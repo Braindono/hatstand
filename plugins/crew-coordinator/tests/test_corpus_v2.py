@@ -94,6 +94,13 @@ class WriteTime(Base):
               "## orch\n\n| role | carry |\n| --- | --- |\n| doc-role | full |\n")
         self.assertTrue(self.h.record(a, "note", "from ROLES.md", role="doc-role")["id"])
 
+    def test_foundation_needs_envoy(self):
+        a = self.agent("writer-role")
+        with self.assertRaises(H.HarnessError):
+            self.h.record(a, "note", "foundation try", tier="foundation")
+        e = self.agent("corpus-envoy")
+        i = self.h.record(e, "note", "foundation ok", tier="foundation")["id"]
+        self.assertEqual((self.row(i)["tier"], self.row(i)["expires"]), ("foundation", ""))
 
     def test_state_note_supersedes(self):
         a = self.agent("writer-role")
@@ -160,6 +167,27 @@ class Expiry(Base):
 
 
 class Archive(Base):
+    def test_decision_archive_needs_owner_ack(self):
+        owner = self.agent("writer-role")
+        steward = self.agent("corpus-steward")
+        other = self.agent("someone-else")
+        d = self.h.record(owner, "decision", "owned decision", "the rule line here")["id"]
+        reason = '"the rule line here"'
+        with self.assertRaises(H.HarnessError):
+            self.h.archive(steward, [d], reason)
+        with self.assertRaises(H.HarnessError):
+            self.h.archive(other, [d], reason)
+        ack = self.h.send(owner, steward, f"ack archive {d}")["id"]
+        self.assertEqual(self.h.archive(steward, [d], reason, ack=ack)["archived"], [d])
+        # no recorded role: the corpus-envoy is owner
+        envoy = self.agent("corpus-envoy")
+        u = self.h.record(self.agent(), "decision", "orphan decision", "unowned rule line")["id"]
+        with self.assertRaises(H.HarnessError):
+            self.h.archive(steward, [u], '"unowned rule line"', ack=ack)   # ack is from the wrong role
+        self.assertEqual(self.h.archive(envoy, [u], '"unowned rule line"')["archived"], [u])
+        # the operator is its own approval
+        v = self.h.record(owner, "decision", "another one", "operator rule line")["id"]
+        self.assertEqual(self.h.archive("operator", [v], '"operator rule line"')["archived"], [v])
 
     def test_ack_must_name_the_id_and_postdate_the_entry(self):   # R2
         owner = self.agent("writer-role")

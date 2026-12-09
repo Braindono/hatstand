@@ -134,7 +134,7 @@ def cases(home, info):
         ("PostToolUse", "harness.py hook idcheck"): ({"tool_name": "mcp__x__harness_send", "tool_input": {"subject": "s", "body": "per D-abcde we ship"}, "tool_response": {}},
                                                      ("event", "hook.idcheck")),
         ("PostToolUse", "attach_hook.py"): ({"tool_name": "Artifact", "tool_input": {"files": {"attach-noop.txt": "x"}},
-                                             "tool_response": "Published artifact/EXAMPLE_HUB_ID (Version 1, version id 1-a)"}, ("file", "_harness/attach_shapes.jsonl")),
+                                             "tool_response": "Published artifact/Bh95vCZDid4tqAZog6EYP8 (Version 1, version id 1-a)"}, ("file", "_harness/attach_shapes.jsonl")),
         ("SessionEnd", "harness.py hook session-end"): ({"reason": "other"}, ("event", "agent.idle")),
         ("UserPromptSubmit", "ctx_hook.py"): ({"prompt": "hello"}, ("file", "state/harness-idle-" + SID + ".json")),
         ("UserPromptSubmit", "auto_lookup.py"): ({"prompt": "what did we decide about the release gate"}, ("file", "_harness/lookup_spool.jsonl")),

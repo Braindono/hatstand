@@ -33,7 +33,10 @@ CASE_PREFIX = "case."          # case events written with actor human share one 
 ALWAYS_HIGH = {"message.sent", "release.published", "release.gate_override", "corpus_index.pinned"}
 
 
-KNOWN_ROLES = frozenset(("lead", "builder", "reviewer"))   # example roster (roles.example.json); replace with your own roles, then reinstall
+KNOWN_ROLES = frozenset((
+    "automations", "claude-code", "corpus-envoy", "corpus-steward", "critic", "curator", "design-coder", "design-system", "detective",
+    "dreamer", "envoy", "guru", "harness-critic", "letters-manager", "listings-manager", "ops-coder", "proctor", "research-lead",
+    "researcher", "resume-manager", "secretary", "skill-curation-lead", "steward", "thinker"))   # live roles at the cutover; a new one needs a reinstall
 
 
 def _norm(v):

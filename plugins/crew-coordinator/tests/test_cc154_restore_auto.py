@@ -101,6 +101,12 @@ class RestoreAuto(Base):
         self.assertIn("pending", r)
         self.assertRegex(r["auto_confirm"], "older than the window")
 
+    def test_gated_role_falls_back(self):
+        a = self.holder("corpus-envoy")
+        rel = self.handoff(a, role="corpus-envoy")
+        r = self.restore(rel, role="corpus-envoy")
+        self.assertIn("pending", r)
+        self.assertRegex(r["auto_confirm"], "gated")
 
     def test_project_mismatch_and_no_capsule_fall_back(self):
         a = self.holder()
@@ -119,6 +125,13 @@ class RestoreAuto(Base):
             r = self.restore(rel)
         self.assertIn("pending", r)
 
+    def test_shared_config_cannot_widen(self):
+        a = self.holder("corpus-envoy")
+        rel = self.handoff(a, role="corpus-envoy")
+        os.makedirs(os.path.join(self.home, "_harness"), exist_ok=True)
+        json.dump({"restore_gated_roles": [], "restore_auto_capsule_min": 9999},
+                  open(os.path.join(self.home, "_harness", "config.json"), "w"))
+        self.assertIn("pending", self.restore(rel, role="corpus-envoy"))
 
 
 if __name__ == "__main__":

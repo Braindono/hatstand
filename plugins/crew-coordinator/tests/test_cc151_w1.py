@@ -124,6 +124,22 @@ class Binding(Base):
 
 
 class Curation(Base):
+    def test_envoy_and_steward_run_direct(self):
+        envoy, steward = self.agent("corpus-envoy"), self.agent("corpus-steward")
+        w = self.agent()
+        n1, n2 = (self.note(w, f"n{i}", f"rule line {i}") for i in (1, 2))
+        n3 = self.h.record(w, "note", "n3", "rule line 3", project="orchestration")["id"]   # S6 tier: orchestration note
+        self.as_(envoy)
+        self.assertIn("pinned", self.adm("pin", envoy, ids=[n1], reason='"rule line 1"'))
+        self.assertIn("archived", self.adm("archive", envoy, ids=[n2], reason='"rule line 2"'))
+        self.assertIn("unarchived", self.adm("unarchive", envoy, ids=[n2]))
+        self.as_(steward)
+        self.assertIn("archived", self.adm("archive", steward, ids=[n3], reason='"rule line 3"'))
+        self.assertIn("unarchived", self.adm("unarchive", steward, ids=[n3]))
+        self.assertEqual(self.types("approval.requested"), [])
+        # steward is not granted pin: that is a request
+        r = self.adm("pin", steward, ids=[n1], reason='"rule line 1"')
+        self.assertIn("pending", r)
 
     def test_plain_agent_gets_pending(self):
         a = self.agent()
@@ -155,6 +171,27 @@ class Curation(Base):
             self.adm("pin", a, ids=[n], role="corpus-envoy")
         self.assertIn("pending", self.adm("pin", a, ids=[n], reason='"rule line text"'))
 
+    def test_steward_s6_no_approval_and_decision_needs_owner_ack(self):
+        steward = self.agent("corpus-steward")
+        owner = self.agent("writer-role")
+        w = self.agent()
+        orch = self.h.record(w, "note", "orch note", "rule line here", project="orchestration")["id"]
+        self.as_(steward)
+        self.assertIn("archived", self.adm("archive", steward, ids=[orch], reason='"rule line here"'))
+        # a decision: the steward needs the owner's ack even over MCP
+        d = self.h.record(owner, "decision", "owned", "the decision rule")["id"]
+        with self.assertRaisesRegex(H.HarnessError, "ack"):
+            self.adm("archive", steward, ids=[d], reason='"the decision rule"')
+        # an approved operator archive of a decision still needs the owner's ack (D-e52c6)
+        plain = self.agent()
+        self.as_(plain)
+        with self.assertRaisesRegex(H.HarnessError, "owner's ack"):      # 0.27.2 (critic B1): refused when raised, not after he signs
+            self.adm("archive", plain, ids=[d], reason='"the decision rule"')
+        self.assertEqual([e for e in self.types("corpus.archived") if d in e["data"]["ids"]], [])
+        ack = self.h.send(owner, plain, f"ack archive {d}")["id"]
+        pid2 = self.adm("archive", plain, ids=[d], reason='"the decision rule"', ack=ack)["pending"]
+        self.assertEqual(self.approve(pid2)["state"], "granted")
+        self.assertTrue([e for e in self.types("corpus.archived") if d in e["data"]["ids"]])
 
 
 class Approvals(Base):

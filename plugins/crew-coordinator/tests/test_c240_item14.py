@@ -113,7 +113,32 @@ class Sync(unittest.TestCase):
             f.write("#!/bin/sh\n" + body)
         os.chmod(p, 0o755)
 
+    def test_p2_a_push_is_verified_and_the_event_says_so(self):
+        r = self.push()
+        self.assertEqual((r["exit"], r["state"], r["verified"]), (0, "pushed", True), r)
+        self.assertTrue(any(l.startswith("hatstand: verified ") and l.endswith("= release tree") for l in r["output"]), r["output"])
+        ev = self.event()
+        self.assertTrue(ev["verified"])
+        self.assertEqual(ev["plugins"], {"demo": "1.0.0"})
+        self.assertEqual(self.tags(), ["demo-v1.0.0"])
 
+    def test_p3_a_remote_that_moves_main_after_the_push_stops_the_run_and_no_tag_is_pushed(self):
+        # the remote adds a commit with another tree on main right after our push; its echo also carries the verified words (P3c)
+        self.post_receive('unset GIT_QUARANTINE_PATH\n'
+                          'export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid\n'
+                          'echo "hatstand: verified 0000000 = release tree"\n'
+                          'b=$(echo extra | git hash-object -w --stdin)\n'
+                          'export GIT_INDEX_FILE="$PWD/tmp-index"\n'
+                          'git read-tree main && git update-index --add --cacheinfo 100644,$b,extra.txt\n'
+                          'c=$(git commit-tree -p main -m extra $(git write-tree)) && git update-ref refs/heads/main $c\n'
+                          'rm -f "$GIT_INDEX_FILE"\n')
+        r = self.push()
+        out = "\n".join(r["output"])
+        self.assertEqual((r["exit"], r["state"], r["verified"]), (1, "refused", False), out)
+        self.assertIn("remote main differs from the pushed tree", out)
+        self.assertIn("remote: hatstand: verified", out)               # P3c: the remote's echo is there, and does not count
+        self.assertFalse(self.event()["verified"])
+        self.assertEqual(self.tags(), [])
 
     def stub_fetch(self):
         """A git on PATH whose `fetch origin main` first writes a FETCH_HEAD equal to HEAD (a stale one that would match), then fails."""
@@ -128,8 +153,30 @@ class Sync(unittest.TestCase):
         e.start()
         self.addCleanup(e.stop)
 
+    def test_p3b_a_failed_fetch_after_the_push_stops_and_never_verifies(self):
+        self.stub_fetch()
+        r = self.push()
+        out = "\n".join(r["output"])
+        self.assertEqual((r["exit"], r["verified"]), (1, False), out)
+        self.assertIn("vs fetch failed", out)
+        self.assertNotIn("hatstand: verified", out)
+        self.assertEqual(self.tags(), [])
 
+    def test_p3b_a_failed_fetch_on_the_no_change_path_stops_too(self):
+        self.push()
+        self.stub_fetch()
+        r = self.h.hatstand_sync(self.envoy, push=True)
+        out = "\n".join(r["output"])
+        self.assertEqual((r["exit"], r["verified"]), (1, False), out)
+        self.assertIn("no changes", out)
+        self.assertNotIn("hatstand: verified", out)
 
+    def test_p4_a_no_change_push_prints_the_verified_line(self):
+        self.push()
+        r = self.push()
+        self.assertEqual((r["exit"], r["state"], r["verified"]), (0, "no-change", True), r)
+        self.assertTrue(any(l.startswith("hatstand: verified ") and l.endswith("= release tree (no changes)") for l in r["output"]),
+                        r["output"])
 
     def test_a_dry_run_is_never_verified(self):
         r = self.h.hatstand_sync(self.envoy)

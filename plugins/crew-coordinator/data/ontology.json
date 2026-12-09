@@ -49,8 +49,8 @@
    ]
   },
   {
-   "id": "comp.example-plugin",
-   "label": "example-plugin",
+   "id": "comp.excellent-etiquette",
+   "label": "excellent-etiquette",
    "facet": "component",
    "broader": [
     "comp.plugin"
@@ -61,8 +61,8 @@
    ]
   },
   {
-   "id": "comp.example-plugin-b",
-   "label": "example-plugin-b",
+   "id": "comp.plugin-publications",
+   "label": "plugin-publications",
    "facet": "component",
    "broader": [
     "comp.plugin"
@@ -70,8 +70,8 @@
    "aliases": []
   },
   {
-   "id": "comp.example-plugin-c",
-   "label": "example-plugin-c",
+   "id": "comp.delegation-desk",
+   "label": "delegation-desk",
    "facet": "component",
    "broader": [
     "comp.plugin"

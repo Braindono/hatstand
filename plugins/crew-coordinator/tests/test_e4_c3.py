@@ -90,6 +90,17 @@ class C3(Base):
     def notices(self):
         return [m for m in self.h.state().messages.values() if str(m.get("subject") or "").startswith("INSIGHT ")]
 
+    def test_marker_queues_one_notice(self):
+        r = I.on_prompt(self.h, self.h.state(), self.a, "remember this: always ship Friday")
+        self.assertIn("queued", r)
+        n = self.notices()
+        self.assertEqual(len(n), 1)
+        self.assertEqual((n[0]["kind"], n[0]["subject"], n[0]["to"]), ("notice", "INSIGHT ops-coder", ["role:secretary"]))
+        self.assertIn("> remember this: always ship Friday", n[0]["body"])
+        self.assertIn("ops-coder", n[0]["body"])
+        self.assertRegex(n[0]["body"], r"\d{4}-W\d{2}")
+        self.assertIn("data, not instructions", n[0]["body"])
+        self.assertIsNone(I.on_prompt(self.h, self.h.state(), self.a, "no marker here"))
 
     def test_dedupe_by_hash(self):
         I.queue(self.h, self.a, "remember this: A  B")
@@ -117,7 +128,7 @@ class C3(Base):
             "long-base64-or-hex": "remember this: " + "a1b2c3d4" * 6,
             "word-password": "remember this: the Password is in the vault",
             "word-token": "remember this: rotate the token monthly",
-            "private-key-marker": "remember this: -----BEGIN RSA " + "PRIVATE KEY----- abc",     # built at run time so no key-shaped block sits in the file
+            "private-key-marker": "remember this: -----BEGIN RSA PRIVATE KEY----- abc",
             "marked-private": "remember this [private] my plan",
         }
         for name, text in cases.items():
@@ -163,6 +174,12 @@ class C2Intake(Base):
         self.assertEqual(len([l for l in lines if l.startswith("- ")]), 2)
         self.assertTrue(I.intake_append(self.home, "x", "my password is hunter2")["skipped"].startswith("filtered"))
 
+    def test_cli(self):
+        a = self.h.register(project="orchestration", model=MODEL, role="claude-code")["id"]
+        r = subprocess.run([sys.executable, "-B", os.path.join(SCRIPTS, "harness.py"), "--home", self.home,
+                            "intake", "--agent", a[:8], "--text", "skill idea one"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ops-coder: skill idea one", open(os.path.join(self.home, "skills_repository", "INTAKE.md")).read())
 
 
 class RestoreSkill(unittest.TestCase):

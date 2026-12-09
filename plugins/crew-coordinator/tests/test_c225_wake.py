@@ -272,6 +272,24 @@ class W(C.Base):
             self.h.release_scope("operator", "crew-coordinator", "0.22.9", [], "r")
 
     # ---- relay (item 4)
+    def test_relay_refusals_are_counted_per_relayer(self):
+        for r in ("harness-critic", "ops-coder"):
+            self.h.role_define("operator", r, "harness-ops", carry="none")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_HOST_SESSION_ID": ""}):
+            cloud = self.reg("secretary", None)
+        cur = self.reg("curator", "local_cur")
+        self.warm(cur)
+        a = self.reg("harness-critic", "local_critic")
+        self.warm(a)
+        mid = self.call("harness_send", agent=cloud, to="role:curator", body="b", subject="s", kind="task")["nudge"]["msg_id"]
+        D.record_result(self.h, cloud, mid, "skipped", "no_sendmessage")
+        self.call("harness_inbox", agent=a, peek=True)
+        D.record_result(self.h, a, mid, "refused_by_app", "app cap")
+        o = D.outcomes(self.h.store.read_all())
+        self.assertEqual(o["refused_by_app"], 1)
+        self.assertEqual(o["refused_by_relayer"], {a: 1})
+        with self.assertRaises(H.HarnessError):                           # the 0.22.3 restriction stays: a relayer cannot report skipped
+            D.record_result(self.h, a, mid, "skipped", "x")
 
     # ---- fix round 1 (critic m-df6b89f08dbe)
     def spend(self, reason, relay=False):

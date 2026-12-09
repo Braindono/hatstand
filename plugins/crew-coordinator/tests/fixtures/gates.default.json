@@ -5,11 +5,11 @@
   "sources": [
    {
     "label": "operator facts (single source)",
-    "path": "Projects/Docs_Project/*skills_repository.json"
+    "path": "Projects/CV_Management/*skills_repository.json"
    },
    {
     "label": "intake (unmerged)",
-    "path": "Projects/Docs_Project/*skills_repository.INTAKE.md"
+    "path": "Projects/CV_Management/*skills_repository.INTAKE.md"
    },
    {
     "label": "answers ledger",
@@ -17,7 +17,7 @@
    },
    {
     "label": "operator rules (cv)",
-    "path": "Projects/Exchange/projects/docs-project/OPERATOR_RULES.md"
+    "path": "Projects/Exchange/projects/cv-management/OPERATOR_RULES.md"
    },
    {
     "label": "operator rules",

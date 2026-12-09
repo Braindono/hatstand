@@ -80,7 +80,7 @@ class LintAdditions(unittest.TestCase):
 class BareRoleNames(unittest.TestCase):
     """M7 (critic N-03678, envoy m-a041e9af1575): a bare role name counts after the weak verbs too, and both
     "role <name>" and "<name> role" are targets. Uses the live role list (the base ROLES has no dreamer)."""
-    LIVE = ("design-system", "drafter", "writer", "scout", "curator", "steward", "envoy", "operator",
+    LIVE = ("design-system", "resume-manager", "letters-manager", "listings-manager", "curator", "steward", "envoy", "operator",
             "ops-coder", "secretary", "dreamer", "critic", "design-coder", "research-lead", "harness-critic")
 
     def lint(self, rule, own=("curator",)):
@@ -252,6 +252,13 @@ class HatstandTags(unittest.TestCase):
         _env.hatstand_hooks(self.tmp, self.home, os.path.join(self.tmp, "gitconfig"))   # 0.24.0 item 17: hooks on, as installed
         self.env = dict(os.environ, HARNESS_HOME=self.home, HATSTAND_REPO="file://" + self.bare, GIT_CONFIG_GLOBAL=os.path.join(self.tmp, "gitconfig"))
 
+    def test_the_top_level_version_is_read_as_json_and_tags_are_pushed_as_full_refs(self):
+        r = subprocess.run(["/bin/sh", os.path.join(SCRIPTS, "hatstand-sync.sh"), "--push"], capture_output=True, text=True, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(self.git("--git-dir", self.bare, "tag", "-l").split()), ["demo-v1.0.0", "nested-v2.0.0"])
+        refs = self.git("--git-dir", self.bare, "for-each-ref", "--format=%(refname)", "refs/tags").split()
+        self.assertEqual(sorted(refs), ["refs/tags/demo-v1.0.0", "refs/tags/nested-v2.0.0"])
+        self.assertEqual(self.git("--git-dir", self.bare, "for-each-ref", "--format=%(refname)", "refs/heads").split(), ["refs/heads/main"])
 
 
 if __name__ == "__main__":

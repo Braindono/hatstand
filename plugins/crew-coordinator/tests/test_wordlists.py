@@ -94,7 +94,18 @@ class BannerRole(unittest.TestCase):
         self.h = H.Harness(home)
         self.h.role_define("operator", "skill-curation-lead", "skill-curation")
 
+    def test_role_next_to_name(self):
+        aid = self.h.register(project="skill-curation", model=MODEL, role="skill-curation-lead")["id"]
+        b = self.h.card(self.h.state(), aid)["banner"]
+        a = self.h.state().agents[aid]
+        self.assertIn(f"◆ {a['sobriquet']} #{aid[:8]} · curator", b)
 
+    def test_no_role_plain_line_and_restore_banner(self):
+        aid = self.h.register(project="skill-curation", model=MODEL)["id"]
+        line = [l for l in self.h.card(self.h.state(), aid)["banner"].splitlines() if "◆" in l][0]
+        self.assertTrue(line.endswith(f"#{aid[:8]}"), line)
+        r = self.h.restore("skill-curation-lead", MODEL, confirmed=True)
+        self.assertIn("· curator", r["text"].splitlines()[1])
 
     def test_banner_re_only_matches_box(self):
         box = "╭─ CREW COORDINATOR ────\n│ ◆ Quiet Lynx #aabbccdd · role\n│ expertise: x"

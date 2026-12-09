@@ -67,7 +67,19 @@ class LeaseExpired(Base):          # step 1
 
 
 class Aliases(Base):               # step 2
+    def test_alias_applied_at_write(self):
+        a = self.h.register(project="code", model=MODEL)["id"]
+        r = self.h.record(a, "note", "alias check")
+        ev = self.types("corpus.recorded")[-1]
+        self.assertEqual(ev["data"]["project"], "claude-code")
+        r2 = self.h.record(a, "note", "explicit Claude", project="Claude")
+        self.assertEqual(self.types("corpus.recorded")[-1]["data"]["project"], "claude-code")
 
+    def test_all_table_entries(self):
+        al = H.load_project_aliases()
+        self.assertEqual({k: al[k] for k in ("orchestration", "cv-management", "code", "claude")},
+                         {"orchestration": "orchestration", "cv-management": "cv-management",
+                          "code": "claude-code", "claude": "claude-code"})
 
     def test_null_and_unknown_rejected(self):
         aid = "f" * 64   # an agent with no project (as in 14 live registrations)
@@ -81,6 +93,14 @@ class Aliases(Base):               # step 2
         self.assertIn("unknown project", str(c.exception))
         self.assertEqual(self.types("corpus.recorded"), [])
 
+    def test_live_projects_known_and_scratch_wildcard(self):
+        a = self.h.register(project="orchestration", model=MODEL)["id"]
+        for given, want in (("Skill_Curation", "skill-curation"), ("Lucent Design System", "design-system"),
+                            ("design-system", "design-system"), ("scratch-abc", "scratch-abc"), ("code", "claude-code")):
+            self.h.record(a, "note", f"rec {given}", project=given)
+            self.assertEqual(self.types("corpus.recorded")[-1]["data"]["project"], want, given)
+        with self.assertRaises(H.HarnessError):
+            self.h.record(a, "note", "still unknown", project="scratchy")
 
     def test_home_alias_file_extends_map(self):
         os.makedirs(os.path.join(self.home, "_harness"), exist_ok=True)
@@ -194,6 +214,9 @@ class ReleaseVerdict(unittest.TestCase):   # step 7b
         with self.assertRaises(H.HarnessError):
             self.pub(f"ACCEPT sha={self.sha[:12]}\nREJECT: one nit")
 
+    def test_line_anchored_accept_passes_and_word_reject_in_text_ok(self):
+        out = self.pub(f"review notes: no REJECT reasons found\nACCEPT sha={self.sha[:12]}\nlooks fine")
+        self.assertEqual(out["version"], "1.0.0")
 
 
 class Recovery(Base):              # step 8
@@ -222,6 +245,13 @@ class Recovery(Base):              # step 8
         open(self.h.store.log, "ab").write(b"not json at all")
         self.assertIsNotNone(self.h.store._tail())                      # guard: newest parseable event, no raise
 
+    def test_proof_fails_closed_without_corpus_index(self):
+        self.h.role_define("operator", "corpus-steward", "orchestration")
+        s = self.h.register(project="orchestration", model=MODEL)["id"]
+        self.h.role_assign("operator", "corpus-steward", s)
+        with self.assertRaises(H.HarnessError) as c:
+            self.h.send(s, "operator", "done exit=0 hash=deadbeefdeadbeef", kind="result")
+        self.assertIn("corpus_index.py not found", str(c.exception))
 
     def test_bad_event_skipped_and_counted(self):
         good = {"seq": 1, "t": 1.0, "type": "agent.synced", "actor": "x", "data": {"id": "nobody", "seq": 1}, "hash": "h1"}
@@ -287,6 +317,12 @@ class Anchors(Base):               # step 9
         self.assertFalse(v["ok"])
         self.assertTrue(any("anchor" in p for p in v["problems"]))
 
+    def test_publish_writes_anchor(self):
+        tmp = tempfile.mkdtemp()
+        h, envoy, lead, plug, pkg, sha = _mk(tmp)
+        mid = h.send(envoy, "operator", f"ACCEPT sha={sha[:12]}")["id"]
+        h.publish_release(plug, pkg=pkg, accept=mid)
+        self.assertEqual([x["reason"] for x in h.anchors()], ["publish dummy 1.0.0"])
 
 
 class Vectors(unittest.TestCase):  # step 9 (#6)

@@ -18,7 +18,7 @@ LOST = [      # the three lost cases: a choice offered, nothing recorded
 ]
 FINE = [      # five self-contained questions or choices with a pointer
     "- Should the report include costs?",
-    "- Which draft? See /Users/x/Claude/Projects/Exchange/projects/p/proposals/draft.md",
+    "- Which draft? See /Users/" + "bt" + "f/Claude/Projects/Exchange/projects/secretary/proposals/2026-11-24_drafts.md",
     "- Pick an option: P-1a2b3c4",
     "- Pick an option: https://claude.ai/artifact/abc",
     "- Which of these?\n  - A: ship now\n  - B: wait a week",

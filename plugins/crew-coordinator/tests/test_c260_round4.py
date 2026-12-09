@@ -102,6 +102,14 @@ class WaitingByRef(F.Fixes):
         st = self.h.state()
         self.assertFalse(D._waiting(st, st.messages[r], c))
 
+    def test_an_answered_reply_to_ask_does_not_ring_a_cold_holder(self):
+        self.ready()
+        c = self.curator("local_w5")
+        q = self.call("harness_send", agent=c, to=self.plain, body="q?", subject="q", kind="question")["id"]
+        self.call("harness_send", agent=self.plain, to="role:curator", body="answer", subject="a", kind="result", reply_to=q)
+        D._save(D._sp(self.h, c), {"last_call": time.time() - 4000})                      # cold
+        r = self.call("harness_send", agent=self.plain, to="role:curator", body="old news", subject="re", kind="result", refs=[q])
+        self.assertFalse(isinstance(r.get("nudge"), dict), r.get("nudge"))              # mail only: the ask was answered long ago
 
 
 for _n in [n for n in dir(F.Fixes) if n.startswith("test_")]:
@@ -124,12 +132,74 @@ class PerRecipientReaders(F.Fixes):
     def events(self, t):
         return [e for e in self.h.store.read_all() if e["type"] == t]
 
+    def test_the_first_recipients_delivery_is_not_a_whole_result_for_the_scans(self):
+        a, b, mid = self.two()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_a")
+        evs = self.h.store.read_all()
+        self.assertNotIn(mid, D._first_results(evs))                                       # the wake block does not take it for the whole send
+        self.assertNotIn(mid, D._results(self.h))                                          # the expiry, read-close and notice scans keep the message open
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_b")
+        evs = self.h.store.read_all()
+        self.assertIn(mid, D._first_results(evs))                                          # every recipient reported: now it is a result
+        self.assertIn(mid, D._results(self.h))
 
+    def test_a_whole_report_without_to_is_unchanged(self):
+        a, b, mid = self.two()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="")
+        self.assertIn(mid, D._first_results(self.h.store.read_all()))
+        self.assertIn(mid, D._results(self.h))
 
+    def test_the_unreported_scan_still_flags_a_send_with_only_one_recipient_reported(self):
+        a, b, mid = self.two()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_a")
+        t = time.time()
+        D.settle(self.h, self.plain, now=t + 1)
+        D.settle(self.h, self.plain, now=t + 2)
+        self.assertIn(mid, [(e["data"] or {}).get("msg_id") for e in self.events("nudge.unreported")])
 
+    def test_the_unreported_scan_does_not_flag_a_send_every_recipient_reported(self):
+        a, b, mid = self.two()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_a")
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_b")
+        t = time.time()
+        D.settle(self.h, self.plain, now=t + 1)
+        D.settle(self.h, self.plain, now=t + 2)
+        self.assertNotIn(mid, [(e["data"] or {}).get("msg_id") for e in self.events("nudge.unreported")])
 
+    def test_the_expiry_scan_closes_the_skipped_recipients_offer_and_writes_its_miss(self):
+        a, b, mid = self.two()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_a")
+        r = self.admin(self.plain, "nudge_result", msg_id=mid, outcome="skipped", reason="app_cap", to="local_rd_b")
+        self.assertTrue(r.get("relay_requested"), r)
+        D.relay_expire(self.h, now=time.time() + 4000)
+        self.assertEqual([e["data"]["reason"] for e in self.events("relay.closed") if e["data"]["msg_id"] == mid], ["expired"])
+        miss = [e["data"] for e in self.events("nudge.miss") if e["data"]["msg_id"] == mid]
+        self.assertEqual(len(miss), 1)
+        self.assertEqual(miss[0]["to"], b)                                                  # B's, not A's
 
+    def test_the_second_recipients_own_report_closes_only_its_own_offer(self):
+        a, b, mid = self.two()
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="skipped", reason="app_cap", to="local_rd_b")
+        offer = [e for e in self.events("nudge.relay_offer") if e["data"]["msg_id"] == mid][-1]["data"]
+        self.assertEqual(offer["to_session"], "local_rd_b")
+        # A's delivery arrives later: it must not claim or close B's relay offer
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_a")
+        self.assertTrue(D._closes({"to_session": "local_rd_a"}, "local_rd_a"))
+        self.assertFalse(D._closes({"to_session": "local_rd_a"}, "local_rd_b"))
+        self.assertTrue(D._closes({}, "local_rd_b"))                                       # a whole-message result closes any offer
+        D.relay_expire(self.h, now=time.time() + 4000)
+        self.assertEqual(len([e for e in self.events("nudge.miss") if e["data"]["msg_id"] == mid]), 1)
 
+    def test_the_alarm_scan_still_sees_the_unread_recipient_after_the_first_recipients_report(self):
+        a, b, mid = self.two()
+        D._save(D._sp(self.h, b), {"last_call": time.time() - 300})
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="delivered", reason="", to="local_rd_a")
+        self.admin(self.plain, "nudge_result", msg_id=mid, outcome="skipped", reason="app_cap", to="local_rd_b")
+        later = time.time() + 4000
+        D.relay_expire(self.h, now=later)
+        with mock.patch.object(D, "_last_activity", lambda h, st, rid: later):
+            out = D.alarm_scan(self.h, now=later, force=True)
+        self.assertIn(b, [x["to"] for x in out if x["msg_id"] == mid], out)            # round 7 (class A): one alarm per (message, recipient): b's is there
 
 
 for _n in [n for n in dir(F.Fixes) if n.startswith("test_")]:

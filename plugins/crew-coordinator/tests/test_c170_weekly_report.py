@@ -34,7 +34,7 @@ class Weekly(unittest.TestCase):
         ap("approval.denied", "human", {"id": "A-1", "channel": "cli-tty"})
         ap("release.published", peer, {"name": "crew-coordinator", "version": "0.16.2"})
         ap("release.published", peer, {"name": "crew-coordinator", "version": "0.16.3"})
-        ap("release.published", peer, {"name": "example-plugin-a", "version": "0.2.8"})
+        ap("release.published", peer, {"name": "excellent-etiquette", "version": "0.2.8"})
         ap("release.gate_override", "human", {"name": "crew-coordinator", "version": "0.16.3", "reason": "operator skip"})
         ap("handoff.gate_warn", "human", {"count": 2, "mode": "warn", "source": "vault"})     # 0.17.0 R-080
         ap("handoff.gate_warn", "human", {"count": 1, "mode": "warn", "source": "capsule"})

@@ -119,6 +119,13 @@ class Ids(C.Base):
         self.assertTrue(self.rec(f"supersede it", supersedes=self.note, title="see " + self.note).get("id"))   # supersedes counts
 
     # F10 RD- ids
+    def test_f10_rd_ids(self):
+        self.refused("defect RD-12345")
+        crit = self.reg("harness-critic", "local_crit")
+        self.h.store.append("release.published", "human", {"name": "crew-coordinator", "version": "0.23.0", "kind": "plugin", "code": "c" * 64})
+        rd = self.h.release_defect(crit, {"plugin": "crew-coordinator", "version": "0.23.0", "found_in": "runtime", "severity": "S3",
+                                          "summary": "a gap"})["id"]
+        self.assertTrue(self.send(f"defect {rd}").get("id"))
 
     # F11 an error in the check never blocks
     def test_f11_check_error_lets_the_call_through(self):

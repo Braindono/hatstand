@@ -140,7 +140,7 @@ class RegistryPaths(unittest.TestCase):
     def test_portable_and_legacy_mapping(self):
         self.assertEqual(H.portable_source_path("/sessions/rcw-abc/mnt/Harness_Router/crew-coordinator"), "Harness_Router/crew-coordinator")
         self.assertEqual(H.portable_source_path("/Users/x/Claude/Projects/Exchange/skills/a"), "Exchange/skills/a")
-        self.assertEqual(H.portable_source_path("/Users/x/Claude/Code/harness-ops/harness-hub/example-plugin-d"), "harness-hub/example-plugin-d")
+        self.assertEqual(H.portable_source_path("/Users/x/Claude/Code/harness-ops/harness-hub/pixel-pilot"), "harness-hub/pixel-pilot")
         self.assertEqual(H.portable_source_path("/somewhere/else/pkg"), "/somewhere/else/pkg")
 
     def test_resolve_across_sandboxes_and_names(self):
@@ -169,7 +169,22 @@ class RegistryPaths(unittest.TestCase):
         h.publish_release(src, pkg=pkg, accept=m)
         return h
 
+    def test_publish_stores_relative_path_and_verify_survives_rename(self):
+        tmp = tempfile.mkdtemp()
+        h = self._publish(tmp, "Harness_Router")
+        self.assertEqual(h.state().registry["dummy"]["path"], "Harness_Router/dummy")
+        self.assertNotIn("source path missing", json.dumps(h.verify_plugins()))
+        os.rename(os.path.join(tmp, "Harness_Router"), os.path.join(tmp, "harness-hub"))   # R3 rename
+        v = h.verify_plugins()
+        self.assertNotIn("source path missing", json.dumps(v))
 
+    def test_verify_skips_renamed_and_replaced_as_notes(self):
+        tmp = tempfile.mkdtemp()
+        h = self._publish(tmp, "Harness_Router")
+        h.flag_release("dummy", retired=True, replaced_by="other-plugin")
+        v = h.verify_plugins()
+        self.assertTrue(v["ok"])
+        self.assertTrue(any("dummy: skipped (replaced by other-plugin)" in n for n in v.get("notes", [])))
 
 
 class BriefHosts(Base):

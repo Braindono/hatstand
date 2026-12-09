@@ -24,7 +24,7 @@ S, I, B, ARR = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}, {"t
 ADMIN_OPS = ["whoami", "ledger", "thread", "status", "set_expertise", "task_update", "group", "retire",
              "set_project", "roster", "role_define", "role_assign", "release_scope", "wake_register", "wake_verify", "wake_disabled", "registry", "verify", "export", "reload", "health", "archive", "unarchive", "pin",
              "approvals", "flag_release", "publish_release", "pin_corpus_index", "retag", "listen", "vault_write", "operator_script", "hatstand_sync", "lesson_curate", "concept_link", "concept_unlink", "recall_report", "notify_sent", "approvals_pending", "session_titled", "notify_undelivered", "nudge_result", "drift_explain", "case", "proctor_shadow",
-             "notify_listed", "release_defect", "owed_close", "owed", "timer"]   # 0.24.0 (A-b2950 items 8, 9)
+             "notify_listed", "release_defect", "owed_close", "owed", "timer", "hub_attached"]   # 0.24.0 (A-b2950 items 8, 9)
 # 0.12.1 (C-01dcf): allowed args per admin op; unknown keys are an error, never silently ignored.
 ADMIN_ARGS = {
     "whoami": set(), "ledger": {"active_only"}, "thread": {"thread"}, "owed_close": {"ids", "reason"}, "owed": {"limit"}, "status": {"path"},
@@ -60,7 +60,7 @@ ADMIN_ARGS = {
     "approvals": {"all"}, "lesson_curate": {"ids", "keys"},
     "concept_link": {"entry", "concept", "role"}, "concept_unlink": {"entry", "concept"},
     "recall_report": {"weeks"},
-    "notify_sent": {"id"}, "approvals_pending": set(), "session_titled": {"title", "status"}, "notify_undelivered": set(), "nudge_result": {"msg_id", "outcome", "reason", "prompt", "enabled", "session", "to"},   # 0.24.0 item 13: fire fields
+    "notify_sent": {"id"}, "approvals_pending": set(), "session_titled": {"title", "status"}, "hub_attached": {"status"}, "notify_undelivered": set(), "nudge_result": {"msg_id", "outcome", "reason", "prompt", "enabled", "session", "to"},   # 0.24.0 item 13: fire fields
     "notify_listed": {"ids"},
     "release_defect": {"plugin", "version", "found_in", "severity", "summary", "refs", "supersedes"},   # 0.24.0 item 9
     "flag_release": {"name", "retired", "replaced_by", "external"},
@@ -366,6 +366,8 @@ def admin(h, a):
         return h.recall_report(x.get("weeks") or 1)
     if op == "session_titled":   # 0.21.0 (A-ae352 item 5): the agent reports the chat title it set (H1: only its own ROLE - Sobriquet)
         return h.session_titled(caller_id(h, ag), x.get("title"), x.get("status"))
+    if op == "hub_attached":   # 0.27.5: the agent reports whether the Hub attach worked
+        return h.hub_attached(caller_id(h, ag), x.get("status"))
     if op == "approvals_pending":   # 0.21.0 (A-ae352 item 3): read-only, no args, no digest, no ledger write
         return h.approvals_pending()
     if op == "nudge_result":   # 0.21.1 (A-58ff8 item 4): the sender reports whether the nudge rang
@@ -681,7 +683,7 @@ def transcript_recall(h, a):
     transcript_roles, default curator/envoy/secretary), operator text only as data inside an untrusted fence."""
     st = h.state()
     cid = h.resolve(st, a.get("agent"), follow=False) if a.get("agent") else None
-    allowed = [H.cr(x) for x in (H.load_config(h.home).get("transcript_roles") or []) if isinstance(x, str)]
+    allowed = [H.cr(x) for x in (H.load_config(h.home).get("transcript_roles") or ["curator", "envoy", "secretary"]) if isinstance(x, str)]
     if not cid or st.role_of(cid) not in allowed:
         raise H.HarnessError("recall kind=transcript: allowed for roles " + ", ".join(allowed) + " (config transcript_roles); pass agent=")
     q = str(a.get("query") or "").strip()
@@ -706,7 +708,7 @@ def vault_recall(h, a):
     role = st.role_of(cid) if cid else None
     if not role:
         raise H.HarnessError("recall kind=vault: pass agent= (a role holder)")
-    allowed = [H.cr(x) for x in (H.load_config(h.home).get("transcript_roles") or []) if isinstance(x, str)]
+    allowed = [H.cr(x) for x in (H.load_config(h.home).get("transcript_roles") or ["curator", "envoy", "secretary"]) if isinstance(x, str)]
     only = None if role in allowed else role
     fo, fc = H.FENCE_OPEN, H.FENCE_CLOSE
     if a.get("ids"):
@@ -799,7 +801,7 @@ def _call(h, name, a):
         # Banner only: the full agent record cost ~1k tokens per registration.
         return with_extras(h, c["short"], {"text": c["banner"] + (f"\nunread: {H.unread_text(c)}" if c["unread"] else "")
                 + (f"\nleases: {', '.join(L['path'] for L in c['leases'])}" if c["leases"] else "")
-                + h._close_note(c.get("close_res") or {}) + h.title_do_line(c["id"]) + h.role_do_line(c["id"]),
+                + h._close_note(c.get("close_res") or {}) + h.title_do_line(c["id"]) + h.role_do_line(c["id"]) + h.hub_do_line(c["id"]),
                 "short": c["short"]})
     if name == "harness_set_expertise":
         return h.set_expertise(a["agent"], a.get("expertise"), a.get("task"), a.get("confirmed", True))
@@ -920,7 +922,8 @@ def _call(h, name, a):
                     if not h.consume_approval(caller_id(h, a.get("agent"), optional=True), "restore_confirmed", rargs):
                         r_ = pend(h, caller_id(h, a.get("agent"), optional=True), "restore_confirmed", rargs)
                         return dict(r_, auto_confirm=f"not applied: {why_}") if isinstance(r_, dict) else r_
-        r = h.restore(a["role"], a.get("model"), a.get("project"), a.get("task"), confirmed, a.get("capsule"), auto)
+        r = h.restore(a["role"], a.get("model"), a.get("project"), a.get("task"), confirmed, a.get("capsule"), auto,
+                      surface=os.environ.get("HARNESS_SURFACE", "mcp"))   # 0.27.5: the same default register uses
         if isinstance(r, dict) and r.get("short"):
             rebind(h, r["short"])
         return with_extras(h, r["short"], r, False) if isinstance(r, dict) and r.get("short") else r

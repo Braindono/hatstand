@@ -38,11 +38,16 @@ class RoleStaysNote(unittest.TestCase):
         r = self.h.set_project(a, "harness-ops", "operator")
         self.assertNotIn("warn", r)
 
+    def test_old_role_name_is_printed_as_the_current_one(self):
+        a = self.holder("corpus-steward", "orchestration")     # defined under the old name
+        r = self.h.set_project(a, "cv-management", "operator")
+        self.assertIn("role steward stays in project orchestration", r.get("warn", ""))
+        self.assertNotIn("corpus-steward", r.get("warn", ""))
 
     def test_real_move_still_warns(self):
-        a = self.holder("writer", "docs-project")
+        a = self.holder("letters-manager", "cv-management")
         r = self.h.set_project(a, "design-system", "operator")
-        self.assertIn("role writer stays in project docs-project", r.get("warn", ""))
+        self.assertIn("role letters-manager stays in project cv-management", r.get("warn", ""))
 
 
 if __name__ == "__main__":

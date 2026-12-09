@@ -71,7 +71,30 @@ class Hotfix(unittest.TestCase):
             self.check({})
         self.assertIsNone(self.check(self.d()))                                      # outside the cycle: nothing to waive, nothing refused
 
+    def test_publish_release_passes_the_flag_to_the_cadence_check_only(self):
+        h, envoy, lead, plug, pkg, sha = _mk(tempfile.mkdtemp())
+        acc = h.send(envoy, "operator", f"ACCEPT sha={sha[:12]}")["id"]
+        seen = {}
 
+        def fake(self_, st, name, ver, hotfix=None):
+            seen["hotfix"] = hotfix
+            return True
+        with mock.patch.object(H.Harness, "_check_release_cadence", fake), mock.patch.object(H.Harness, "_check_release_scope", return_value=None):
+            r = h.publish_release(plug, pkg=pkg, accept=acc, hotfix="RD-aaaaa", dry_run=True)
+        self.assertEqual(seen["hotfix"], "RD-aaaaa")
+        self.assertIn("cadence waived by RD-aaaaa", str(r))
+        with self.assertRaisesRegex(H.HarnessError, "--accept"):                      # the ACCEPT gate still runs with the flag
+            h.publish_release(plug, pkg=pkg, hotfix="RD-aaaaa", dry_run=True)
+
+    def test_the_release_event_records_the_defect_and_the_notes_say_so(self):     # critic B2
+        h, envoy, lead, plug, pkg, sha = _mk(tempfile.mkdtemp())
+        acc = h.send(envoy, "operator", f"ACCEPT sha={sha[:12]}")["id"]
+        with mock.patch.object(H.Harness, "_check_release_cadence", return_value=True), mock.patch.object(H.Harness, "_check_release_scope", return_value=None):
+            h.publish_release(plug, pkg=pkg, accept=acc, hotfix="RD-aaaaa")
+        ev = [e for e in h.store.read_all() if e["type"] == "release.published"][-1]["data"]
+        self.assertEqual(ev["hotfix"], "RD-aaaaa")
+        self.assertIn("cadence waived by RD-aaaaa", ev["notes"])
+        self.assertEqual(h.state().hotfix_used, {"RD-aaaaa": "%s %s" % (ev["name"], ev["version"])})
 
     def test_the_cli_takes_the_flag(self):
         out = subprocess.run([sys.executable, "-B", os.path.join(HERE, "..", "scripts", "harness.py"), "publish", "--help"],

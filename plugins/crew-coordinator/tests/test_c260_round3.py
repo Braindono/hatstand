@@ -83,8 +83,14 @@ class Safety(F.Fixes):
         self.assertTrue(skipped and "pair cap" in skipped[0]["reason"], (how, kind, r))
         self.assertTrue(str(skipped[0].get("relay") or "").startswith(("relay requested", "miss")), (how, kind, skipped))
 
+    def test_f5_a_result_answering_an_expects_reply_mail_is_relayed_when_capped(self):
+        self.probe("result", "expects_reply")
 
+    def test_f5_a_handoff_answering_an_expects_reply_mail_is_relayed_when_capped(self):
+        self.probe("handoff", "expects_reply")
 
+    def test_f5_a_result_answering_an_ask_by_ref_on_another_thread_is_relayed_when_capped(self):
+        self.probe("result", "ref")
 
     def test_f5_waiting_sees_the_expects_reply_ask_and_the_ref_but_not_a_stranger(self):
         if "curator" not in self.h.state().roles:
@@ -138,7 +144,29 @@ class Housekeeping(unittest.TestCase):
         t.as_(w)
         self.assertIn("pending", t.adm("pin", w, ids=[n], reason='"rule line text"'))      # a role named in config gains nothing
 
+    def test_f6_the_envoy_without_a_curation_grant_is_held_to_the_stewards_tier_and_routine_entries(self):
+        t = self.base("b")
+        self.cfg(t, curation_roles={"steward": ["archive"]})                                # the envoy has no grant: it takes the housekeeping path
+        envoy, w, owner = t.agent("envoy"), t.agent(), t.agent("owner-role")
+        outside = t.note(w)                                                                 # a note of project "orch": not the steward's tier
+        t.as_(envoy)
+        self.assertIn("pending", t.adm("archive", envoy, ids=[outside], reason='"rule line text"'))      # S6: the operator decides
+        orch = t.h.record(w, "note", "an orchestration note", "rule line text", project="orchestration")["id"]
+        self.assertIn("archived", t.adm("archive", envoy, ids=[orch], reason='"rule line text"'))        # inside the tier: no approval
+        d = t.h.record(owner, "decision", "owned", "the decision rule")["id"]
+        ack = t.h.send(owner, envoy, f"ack archive {d}")["id"]                                      # 0.27.2: a decision without the owner's ack is refused when raised
+        self.assertIn("pending", t.adm("archive", envoy, ids=[d], reason='"the decision rule"', ack=ack))   # a decision: never routine
+        n = t.note(w, title="another")
+        self.assertIn("pinned", t.adm("pin", envoy, ids=[n], reason='"rule line text"'))
+        self.assertIn("pending", t.adm("pin", envoy, ids=[n], reason='"rule line text"'))                # already pinned: not routine
 
+    def test_f6_the_steward_keeps_its_tier(self):
+        t = self.base("c")
+        steward, w = t.agent("steward"), t.agent()
+        outside = t.note(w)
+        t.as_(steward)
+        with self.assertRaisesRegex(H.HarnessError, "S6"):
+            t.adm("archive", steward, ids=[outside], reason='"rule line text"')
 
 
 class Cap(unittest.TestCase):

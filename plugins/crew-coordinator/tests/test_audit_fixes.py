@@ -244,7 +244,32 @@ class PublishCleanup(Base):
         acc = self.h.send(self.envoy, "operator", f"ACCEPT sha={sha[:12]}")["id"]
         return self.h.publish_release(root, accept=acc, build=True, **kw)
 
+    def test_leftover_prev_and_stage_do_not_block(self):
+        hd = os.path.join(self.home, "_harness")
+        os.makedirs(os.path.join(hd, "marketplace.prev", "junk"))
+        write(os.path.join(hd, "marketplace.prev", "junk", "f"), "x")
+        os.makedirs(os.path.join(hd, f"marketplace.stage-{os.getpid()}"))
+        r = self.publish()
+        self.assertTrue(r["verify"]["ok"], r["verify"])
+        self.assertEqual(r["version"], "1.0.0")
+        # second publish with a new version, again with a leftover
+        os.makedirs(os.path.join(hd, "marketplace.prev"))
+        write(os.path.join(self.plug, "scripts", "a.py"), "print(2)\n")
+        write(os.path.join(self.plug, ".claude-plugin", "plugin.json"), json.dumps({"name": "dummy", "version": "1.0.1", "description": "d"}))
+        r2 = self.publish()
+        self.assertEqual(r2["version"], "1.0.1")
+        self.assertTrue(r2["verify"]["ok"], r2["verify"])
+        self.assertNotIn("warn", r2)
+        self.assertEqual([n for n in os.listdir(hd) if n.startswith("marketplace.")], [])   # leftovers swept
 
+    def test_failed_removal_is_reported_as_warning(self):
+        self.publish()
+        write(os.path.join(self.plug, "scripts", "a.py"), "print(3)\n")
+        write(os.path.join(self.plug, ".claude-plugin", "plugin.json"), json.dumps({"name": "dummy", "version": "1.0.2", "description": "d"}))
+        with mock.patch("shutil.rmtree", lambda *a, **k: None):     # the shell cannot delete: dirs stay
+            r = self.publish()
+        self.assertEqual(r["version"], "1.0.2")                      # the publish itself still succeeded
+        self.assertTrue(any("could not remove marketplace.prev" in w for w in r.get("warn", [])), r.get("warn"))
 
 class AllowedRoots(unittest.TestCase):
     def test_default_allowed_root_keeps_plugin_tree_keys_working(self):
