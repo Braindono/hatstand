@@ -104,7 +104,7 @@ Answer: reexec (1 line) calls h.measure_flush() before the server.stopped event 
 
 ## Q-e8a35681 gate: hooks/hooks.json
 Gate file changed: hooks/hooks.json. How does the installed simulator still catch a bad tree with this change?
-Answer: hooks/hooks.json gains two entries in 0.27.3: PreToolUse scripts/dreams_guard.py (matcher Write|Edit|MultiEdit|NotebookEdit|Bash, timeout 5, fail-open: any error logs to <state dir>/dreams-guard.log and the call goes through; it only denies writes under the 99_dreams folder from a session outside the lucid project folder) and PostToolUse scripts/propose_hook.py (matcher AskUserQuestion, timeout 10, always exits 0); no existing entry is touched. The installed simulator still catches a bad tree through its own checks on a scratch copy (setup, I1 to I9, the hooks.json sha pin test, and hatstand_guard), and the gate-file rule requires a scope item with the phrase 'Gate file changed: hooks/hooks.json', which this release's scope carries.
+Answer: hooks/hooks.json gains two entries in 0.27.6, both scripts/cap_gate.py: PreToolUse matcher Agent|Task (pre) and PostToolUse for every tool (post), timeout 5; no existing entry is touched. The installed simulator still catches a bad tree through its own checks on a scratch copy (setup, I1 to I9, the hooks.json sha pin test, and hatstand_guard), and the gate-file rule requires a scope item with the phrase 'Gate file changed: hooks/hooks.json', which this release's scope carries.
 
 ## Q-110bb1ae gate: scripts/harness.py::publish_release
 Gate function changed: scripts/harness.py::publish_release. How does the installed simulator still catch a bad tree?
@@ -443,3 +443,27 @@ Answer: restore gains a surface argument passed to its two register calls, clear
 ## Q-ae6cfaf3 write: scripts/hub_attach.py::report#e676512b
 File write changed in scripts/hub_attach.py::report (2 line(s)). Which path does it write, and what if that path already holds local data the package does not own?
 Answer: hub_attach.report appends one JSON line {at, agent, status} to <home>/_harness/attach_reports.jsonl. The file is new and owned by the package; it is append-only, so existing lines are never rewritten. No other file is touched.
+
+## Q-7dbc9ba7 hook: PostToolUse::None::python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cap_gate.py" post
+Hook changed: PostToolUse matcher None. Which tool calls does it now see, and what if it fails?
+Answer: Every tool call in every chat. It acts only when a cap is armed (a subagent's own brief, or a cap line in mail read with harness_inbox), counts new tokens from the transcript and adds a warning at 80% and 100%. It refuses nothing. Any error is swallowed and it exits 0, so a failure only means no warning; timeout 5 s.
+
+## Q-a72e13ef hook: PreToolUse::Agent|Task::python3 "${CLAUDE_PLUGIN_ROOT}/scripts/cap_gate.py" pre
+Hook changed: PreToolUse matcher 'Agent|Task'. Which tool calls does it now see, and what if it fails?
+Answer: Only Agent and Task launches. A brief with no cap line is logged for 3 days from first run, then refused with a reason that says how to add one; config gates.cap_gate mode off or observe turns that off. Any error exits 0 with no output, so the launch goes through; timeout 5 s.
+
+## Q-03b6f9b1 write: scripts/cap_gate.py::folder#4f984e42
+File write changed in scripts/cap_gate.py::folder (1 line(s)). Which path does it write, and what if that path already holds local data the package does not own?
+Answer: It creates <HARNESS_HOME>/_harness/cap_gate/ (mode 0700) and only if <HARNESS_HOME>/_harness exists. An existing folder is reused; a symlink there raises and the hook does nothing.
+
+## Q-d45110a4 write: scripts/cap_gate.py::pre#944cc09b
+File write changed in scripts/cap_gate.py::pre (1 line(s)). Which path does it write, and what if that path already holds local data the package does not own?
+Answer: Appends one line to _harness/cap_gate/log.jsonl (time, session id, a 60-character label, refused flag; no brief text). Opened append-only without following links, so existing lines are kept.
+
+## Q-1a604c80 write: scripts/cap_gate.py::save#5208da4f
+File write changed in scripts/cap_gate.py::save (2 line(s)). Which path does it write, and what if that path already holds local data the package does not own?
+Answer: Writes its own per-chat count file <session>[.<agent>].json and first_seen.json inside _harness/cap_gate/, through a temporary file and rename. The names are ids checked against a pattern; the folder belongs to this gate only.
+
+## Q-615126ff write: scripts/cap_gate.py::sweep#29060bbd
+File write changed in scripts/cap_gate.py::sweep (1 line(s)). Which path does it write, and what if that path already holds local data the package does not own?
+Answer: It removes only .json files older than 14 days inside _harness/cap_gate/, never first_seen.json, log.jsonl or links. They are this gate's own temporary counts, not records.

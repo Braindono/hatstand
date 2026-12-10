@@ -190,7 +190,7 @@ class Ids(C.Base):
         self.assertEqual(hashlib.sha256(open(p, "rb").read()).hexdigest()[:12], HOOKS_JSON_023)
 
 
-HOOKS_JSON_023 = "962d3fef492d"   # sha256 first 12 of hooks/hooks.json: v0.23.0 e30459bce78a; 0.25.0 93642c97f444 (items 18, 27a, 32); 0.26.0 adds the virtue hook (item 20); 0.27.1 adds the mistake pointer hook and the correction hook; 0.27.2 adds the attach hook (PostToolUse, log-only); 0.27.3 D adds dreams_guard (PreToolUse) and propose_hook (PostToolUse); 0.27.3 F adds MultiEdit to the dreams_guard matcher
+HOOKS_JSON_023 = "7e76c8a23afd"   # sha256 first 12 of hooks/hooks.json: v0.23.0 e30459bce78a; 0.25.0 93642c97f444 (items 18, 27a, 32); 0.26.0 adds the virtue hook (item 20); 0.27.1 adds the mistake pointer hook and the correction hook; 0.27.2 adds the attach hook (PostToolUse, log-only); 0.27.3 D adds dreams_guard (PreToolUse) and propose_hook (PostToolUse); 0.27.3 F adds MultiEdit to the dreams_guard matcher; 0.27.6 adds cap_gate (PreToolUse Agent|Task, PostToolUse)
 
 
 if __name__ == "__main__":

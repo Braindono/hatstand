@@ -109,6 +109,7 @@ class AutoCapsule(Base):
 
 class SubagentCap(Base):
     def sub(self, lines, name="agent-a1b2"):
+        lines = [usage_line("preload", 9000, 0, 0, 0)] + list(lines)   # 0.27.6: the first request is not counted
         p = os.path.join(self.proj, "p1", SID, "subagents", name + ".jsonl")
         write(p, lines)
         write(self.tr, [usage_line("top", 1, 1, 0, 0)])

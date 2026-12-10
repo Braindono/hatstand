@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.27.6: cap gate and Hub data op (two items and the gate file)
+Scope items (verbatim):
+- Cap gate only: a script reads "cap: Nk" and counts against it; unit defined; Agent briefs without a cap refused after 3 observe days; warnings at 80% and 100% in subagents and in a role's own task
+- Hub data op: harness_admin op=data reads and writes Hub collections as the caller's registered role, from a vendored copy of the data tool; it does not prove which chat is calling
+- Gate file changed: hooks/hooks.json
+
+What changed:
+- Hub data: new `harness_admin op=data` (args op get|list|put|replace|archive|changes|sweep, collection, id, rows, ids, where, fields, limit, since, archived): reads and writes Hub collections under <HARNESS_HOME>/hub_data. The role is the caller's live registration. agent= is self-declared, so this is not per-chat authentication; a chat whose host session has its own agent may only name that one. The data modules are vendored: the server never runs code from the shared folder, so a data tool change needs a release. sweep needs write access.
+- The unit of a cap: new work only, that is output + uncached input + cache writes; cache reads and a subagent's first request (the preload) are not counted.
+- New scripts/cap_gate.py and two hook entries. An Agent launch whose brief has no cap line is logged for 3 days from first run, then refused. config gates.cap_gate (mode off, enforce or observe; observe_until) overrides.
+- In a subagent the cap is read from its own brief. In a main chat it is armed by a cap line in mail read with harness_inbox ("cap: 0k" disarms, a newer one replaces it, 2 days at most). Warnings at 80% and 100%, then every further 25%. Warn-only: nothing is refused inside a running subagent or chat.
+- A cap counts when it starts a line or ends a sentence; the last one in a mail listing or brief wins; quoted lines never count. The refusal applies to every Agent launch in every chat on this plugin, small helpers and forks included. Real helpers often run 30k to 150k new tokens, mostly cache writes, so a 30k cap warns early.
+- The after-the-fact overrun scan (0.27.3) now counts in the same unit, and gets its cap file from the brief without the launcher writing one.
+
 ## 0.27.5: attach the Hub at restore and register (one-item patch)
 Scope items (verbatim):
 - Do line at harness_restore and register (get_artifact, list_files, attach-noop toggle; unchanged:true fails), plus harness_admin op=hub_attached with no new event type; the Hub slug is read from config and is never in shipped code

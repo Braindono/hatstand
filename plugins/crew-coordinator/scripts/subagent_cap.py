@@ -1,13 +1,13 @@
 """subagent_cap: 0.27.3 item 3 (F3). The launcher of a subagent writes its written cap; the sync scan records an overrun of 1.5x as a candidate mistake.
-Depends on: stdlib, mistake_pointer (finds the session transcript), spend_meter (the one token count). Called from mistake_ingest.scan_caps at sync.
+Depends on: stdlib, cap_gate (the unit), mistake_pointer (finds the session transcript). Called from mistake_ingest.scan_caps at sync.
 Cap file: <home>/_harness/subagent_caps/<session_id>.<subagent_id>.json = {session_id, subagent, label, cap_tokens, cap_calls, t}; either cap may be 0 (not set).
 Launcher side: write_cap(home, session_id, subagent, label, cap_tokens, cap_calls); CLI: python3 subagent_cap.py <home> <session_id> <subagent> <label> <cap_tokens> <cap_calls>.
-Subagent transcript: <projects>/<project>/<session_id>/subagents/<subagent>.jsonl. Counted tokens = spend_meter's total (input + output + cache both); calls = tool_use blocks.
+Subagent transcript: <projects>/<project>/<session_id>/subagents/<subagent>.jsonl. Counted tokens = cap_gate's unit (output + uncached input + cache writes after the first request); calls = tool_use blocks.
 Ratio = the larger of tokens/cap_tokens and calls/cap_calls. A cap file untouched for 14 days is ignored."""
 import json, os, re, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mistake_pointer, spend_meter
+import cap_gate, mistake_pointer
 
 RATIO = 1.5
 STALE_S = 14 * 86400
@@ -54,7 +54,7 @@ def read_caps(home, now=None):
 
 def usage_of(path):
     """-> (counted tokens, tool calls) of one subagent transcript."""
-    c, _ = spend_meter.sum_usage(path)
+    tokens = cap_gate.count(path, {}, True)   # new tokens only: no cache reads, no preload
     calls = 0
     with open(path, "rb") as f:
         for raw in f:
@@ -64,7 +64,7 @@ def usage_of(path):
                 except ValueError:
                     continue
                 calls += sum(1 for b in (m if isinstance(m, list) else []) if isinstance(b, dict) and b.get("type") == "tool_use")
-    return spend_meter.total(c), calls
+    return tokens, calls
 
 
 def overruns(home, projects_dir=None, now=None):
