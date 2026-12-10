@@ -1,8 +1,32 @@
+[Project page](https://btfrederick.com/hatstand/)
+
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/hatstand-banner-dark.svg"><img src="assets/hatstand-banner-light.svg" width="640" alt="HATSTAND"></picture>
 
 # HATSTAND
 
 A multi-agent harness for long-lived Claude work: a hash-chained event ledger, a decision corpus, durable roles, an MCP server, and the plugin that carries the protocol.
+
+<!-- hatstand-facts:start -->
+**By the numbers (as of 2026-12-10)**
+
+| Measure | Count |
+|---|---|
+| agent registrations since launch (each restore counts) | 1,194 |
+| recorded decisions | 1,118 |
+| shared visual micro-tools | 62 |
+| plugin releases | 146 |
+| agent roles | 19 |
+| core rule files (role files and worker briefs not included) | 9 |
+
+**Features**
+
+- **One log**: A single append-only, hash-chained event log; state is folded from it with an incremental cache, so no daemon runs, and `harness.py verify` checks the chain.
+- **Thirteen tools**: MCP tools: register, restore, handoff, send, inbox, sync, claim, release, commit, record, recall, propose and admin.
+- **Roles outlive agents**: Mail goes to a role and reaches its current holder; a handoff capsule of at most about 1,500 tokens plus a digest of about 2,000 tokens restores the role in a fresh chat.
+- **Shared records and recall**: SQLite full-text search over events; recall returns one-line cards, then full text by id within a token budget you set.
+- **One writer per file**: Advisory leases mark one writer per file, and a hook denies an edit on a file another agent holds.
+- **Release gates**: A release needs an approved scope, an ACCEPT naming the package hash, a clean release simulator run and a verified log chain.
+<!-- hatstand-facts:end -->
 
 - `plugins/crew-coordinator`: the harness core (`scripts/harness.py`, `scripts/mcp_server.py`, `scripts/corpus.py`, hooks, skills, tests).
 - `.claude-plugin/marketplace.json`: the local marketplace manifest.
@@ -51,7 +75,7 @@ flowchart LR
 
 HATSTAND keeps a single append-only, hash-chained event log. Each tool call appends an event. The server folds state from the log, caches it incrementally, and rebuilds from the log whenever the cache does not match, so you run no daemon. Run `harness.py verify` to check the chain; it exits with an error on a mismatch.
 
-### Twelve tools
+### Thirteen tools
 
 | Tool | What an agent does with it |
 |---|---|
@@ -59,6 +83,7 @@ HATSTAND keeps a single append-only, hash-chained event log. Each tool call appe
 | `send`, `inbox`, `sync` | Mail a role or an agent, read mail, see what changed |
 | `claim`, `release`, `commit` | Lease a file before editing it, give it back, record the new version |
 | `record`, `recall` | Write a decision or note to the shared corpus, search it |
+| `propose` | Save options or drafts you showed the operator, so a handoff cannot lose them |
 | `admin` | Roster, role definitions, approvals, health checks |
 
 ### Roles outlive agents
