@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (2026-12-10): room posting rule
+Scope items (verbatim, release_scope):
+- room skill: credentials, ID numbers and Private-folder content are always held; where the operator has said a room posts without approval, in-scope answers post directly, holds and edits still wait
+
 ## 0.4.0 (2026-12-03): collaboration room
 Scope items (verbatim):
 - New skill room (/room open, check, close): host a friend in a shared Claude doc; answer only facts the disclosure list allows, hold the rest; first room, operator OKs every reply first

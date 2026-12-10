@@ -25,7 +25,7 @@
     {
       "name": "excellent-etiquette",
       "source": "./plugins/excellent-etiquette",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "description": "Domain skills (delegation, plugins, cv-writing, design-rules) and the /swarm, /argue, /song and /room commands; the general operator rules live in CORE.md and the role rule files."
     },
     {
