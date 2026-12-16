@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(os.path.dirname(HERE), "scripts", "check_actions.py")
 SRC = os.path.join(os.path.dirname(HERE), "scripts", "harness.py")
 ADD_WAKE_PIN = ('"release_scope", "hatstand_push", "lesson_curate",', '"release_scope", "hatstand_push", "lesson_curate", "wake_pin",')
-DROP_PROCTOR = ('"proctor_shadow", "case_severity", "case_close")   # 0.23.0', ')   # 0.23.0')
+DROP_PROCTOR = ('"proctor_shadow", "case_severity", "case_close",   # 0.23.0', '   # 0.23.0')
 ITEMS_023 = ["item 2: proctor events, approval actions proctor_shadow, case_severity and case_close"]
 
 

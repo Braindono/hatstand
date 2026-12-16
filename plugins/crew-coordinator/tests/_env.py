@@ -50,6 +50,19 @@ def guard_home(home):
     ev = os.path.join(home, "_harness", "events.jsonl")
     if not os.path.exists(ev):
         open(ev, "a").close()
+    employer_fixture(home)
+
+
+def employer_fixture(home):
+    """0.27.8: the guard's employer rule fails closed without an employer source. SYNTHETIC: one Applied folder and the two mirrors."""
+    a = os.path.join(home, "Career", "Applied", "2026-01", "01 DONE Zzsynthco - Synthetic Role")
+    os.makedirs(a, exist_ok=True)
+    hf = os.path.join(home, "_harness", "hub_feed")
+    os.makedirs(hf, exist_ok=True)
+    for m in ("mirror_sprint_queue.json", "mirror_pipeline.json"):
+        if not os.path.exists(os.path.join(hf, m)):
+            with open(os.path.join(hf, m), "w") as f:
+                f.write('{"docs": [{"id": "zzsynthco-role", "data": {"employer": "Zzsynthco"}}]}')
 
 
 HATSTAND_INCLUDE_PATTERNS = ("**/[Hh]atstand", "**/[Hh]atstand.git", "**/[Hh]atstand.git/", "**/[Hh]atstand/")

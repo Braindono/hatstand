@@ -24,7 +24,7 @@ S, I, B, ARR = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}, {"t
 ADMIN_OPS = ["whoami", "ledger", "thread", "status", "set_expertise", "task_update", "group", "retire",
              "set_project", "roster", "role_define", "role_assign", "release_scope", "wake_register", "wake_verify", "wake_disabled", "registry", "verify", "export", "reload", "health", "archive", "unarchive", "pin",
              "approvals", "flag_release", "publish_release", "pin_corpus_index", "retag", "listen", "vault_write", "operator_script", "hatstand_sync", "lesson_curate", "concept_link", "concept_unlink", "recall_report", "notify_sent", "approvals_pending", "session_titled", "notify_undelivered", "nudge_result", "drift_explain", "case", "proctor_shadow",
-             "notify_listed", "release_defect", "owed_close", "owed", "timer", "hub_attached", "data"]   # 0.24.0 (A-b2950 items 8, 9)
+             "notify_listed", "release_defect", "owed_close", "owed", "timer", "hub_attached", "data", "peer_idle", "outside_check"]   # 0.24.0 (A-b2950 items 8, 9)
 # 0.12.1 (C-01dcf): allowed args per admin op; unknown keys are an error, never silently ignored.
 ADMIN_ARGS = {
     "whoami": set(), "ledger": {"active_only"}, "thread": {"thread"}, "owed_close": {"ids", "reason"}, "owed": {"limit"}, "status": {"path"},
@@ -45,6 +45,7 @@ ADMIN_ARGS = {
     "wake_register": {"trigger", "session"},           # 0.24.0 (A-b2950 item 13): wake_pin removed (D-8ef51)
     "wake_verify": {"trigger", "prompt", "enabled", "session", "kind", "run_at"},
     "wake_disabled": {"trigger"},
+    "peer_idle": {"unarmed"},                          # 0.27.7: a peer tells its spawner: handing off, or wake not armed
     "data": {"op", "collection", "id", "rows", "ids", "where", "fields", "limit", "since", "archived"},   # 0.27.6: Hub data
     "timer": {"id", "label", "ends_at", "extend_by", "visible", "state", "style", "owner_role", "kind", "link", "note"},   # 0.27.0: the Hub feed timer op
     "drift_explain": {"code_sha", "reason"},
@@ -53,6 +54,7 @@ ADMIN_ARGS = {
              "contributing", "owner", "to", "backlog_ref", "old", "new", "reason", "verdict", "of_seq", "outcome", "ref", "cases", "expires",
              "sample", "status", "date"},
     "proctor_shadow": {"on", "reason"},
+    "outside_check": {"kind", "scope", "sha256", "until", "company"},   # 0.27.7
     "retag": {"entry", "project", "role", "ref", "dry_run"},
     "listen": {"action"},
     "vault_write": {"dry_run"},
@@ -465,6 +467,8 @@ def admin(h, a):
         if x.get("reason"):
             pa["reason"] = H._clean_text(x["reason"], 120)
         return pend(h, caller_id(h, ag), "proctor_shadow", pa)
+    if op == "outside_check":   # 0.27.7: a cross-vendor check package leaves only on his signed grant; this only asks for it
+        return pend(h, caller_id(h, ag), "outside_check", {k: x[k] for k in ("kind", "scope", "sha256", "until", "company") if x.get(k) is not None})
     if op == "drift_explain":   # 0.22.0 (gate spec D): the curator or envoy explains an unknown installed code sha
         return h.drift_explain(caller_id(h, ag), x.get("code_sha"), x.get("reason"))
     if op == "wake_pin":   # 0.24.0 (A-b2950 item 13): the operator-approved pin is gone
@@ -474,6 +478,9 @@ def admin(h, a):
     if op == "wake_verify":
         return h.wake_verify(caller_id(h, ag), x.get("trigger"), x.get("prompt"), x.get("enabled"), x.get("session"), x.get("kind"),
                              x.get("run_at"))
+    if op == "peer_idle":   # 0.27.7: module scripts/peer_idle.py
+        import peer_idle
+        return peer_idle.report(h, caller_id(h, ag), x.get("unarmed") is True)
     if op == "data":    # 0.27.6: Hub data, local files, no model; module scripts/hub_data_op.py
         import hub_data_op
         st = h.state()
@@ -679,7 +686,10 @@ def call(h, name, a):
     if isinstance(a, dict) and a.get("agent") and not (name == "harness_admin" and a.get("op") == "nudge_result"):
         try:    # 0.22.3 (A-8a3da item 3): a live local role holder's call may carry one relay Do-line for a sender that cannot ring
             import doorbell
-            r = doorbell.attach_relay(h, h.resolve(h.state(), a["agent"], follow=False), r)
+            cid_ = h.resolve(h.state(), a["agent"], follow=False)
+            r = doorbell.attach_relay(h, cid_, r)
+            import relay_alert      # 0.27.7: after the claim above, so a relay this call takes is never pushed
+            r = relay_alert.attach(h, cid_, r)
         except Exception:
             pass
     return r
@@ -801,6 +811,7 @@ def _call(h, name, a):
                 "harness_export": {k: a[k] for k in ("out",) if k in a}}[name]
         return admin(h, {"op": op, "agent": a.get("agent"), "args": args})
     if name == "harness_register":
+        import peer_idle
         c = h.register(a.get("expertise"), a.get("task"), a.get("surface") or os.environ.get("HARNESS_SURFACE", "mcp"),
                        a.get("project"), None, a.get("successor_of"), confirmed=a.get("confirmed", False),
                        model=a.get("model"), require_model=True, role=a.get("role"))
@@ -808,7 +819,7 @@ def _call(h, name, a):
         # Banner only: the full agent record cost ~1k tokens per registration.
         return with_extras(h, c["short"], {"text": c["banner"] + (f"\nunread: {H.unread_text(c)}" if c["unread"] else "")
                 + (f"\nleases: {', '.join(L['path'] for L in c['leases'])}" if c["leases"] else "")
-                + h._close_note(c.get("close_res") or {}) + h.title_do_line(c["id"]) + h.role_do_line(c["id"]) + h.hub_do_line(c["id"]),
+                + h._close_note(c.get("close_res") or {}) + h.title_do_line(c["id"]) + h.role_do_line(c["id"]) + h.hub_do_line(c["id"]) + peer_idle.do_line(h, c["id"]),
                 "short": c["short"]})
     if name == "harness_set_expertise":
         return h.set_expertise(a["agent"], a.get("expertise"), a.get("task"), a.get("confirmed", True))
@@ -883,6 +894,7 @@ def _call(h, name, a):
                         a.get("limit", 5), a.get("budget"), a.get("include_superseded", False), a.get("offset", 0), a.get("concept"),
                         a.get("agent") if isinstance(a.get("agent"), str) else None)
     if name == "harness_restore":
+        import peer_idle
         if isinstance(a.get("role"), str):
             a = dict(a, role=H.cr_input(a["role"].strip()))   # 0.16.0: an old role name must not skip the holder/gate checks below
         confirmed = a.get("confirmed", False)
@@ -933,6 +945,8 @@ def _call(h, name, a):
                       surface=os.environ.get("HARNESS_SURFACE", "mcp"))   # 0.27.5: the same default register uses
         if isinstance(r, dict) and r.get("short"):
             rebind(h, r["short"])
+            if isinstance(r.get("text"), str):      # 0.27.7: a restored peer arms its idle wake
+                r = dict(r, text=r["text"] + peer_idle.do_line(h, h.resolve(h.state(), r["short"])))
         return with_extras(h, r["short"], r, False) if isinstance(r, dict) and r.get("short") else r
     if name == "harness_handoff":
         return (h.handoff(a["agent"], a.get("capsule_md"), a.get("to"), a.get("release", False), a.get("state_note"),

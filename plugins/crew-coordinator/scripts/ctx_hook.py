@@ -652,6 +652,11 @@ def idle_prompt(inp, t, steward):
     # F2: after handoff/supersede, a wake (or wrapper) is stale; operator prompts pass through
     if (s.get("handed_off") or s.get("superseded")) and is_wrapper(prompt):
         return 'Stale idle wake. Reply "·" and stop.'
+    if s.get("peer_min") and not steward:      # 0.27.7: a peer chat's own idle clock (scripts/peer_idle.py)
+        import peer_idle
+        msg = peer_idle.on_prompt(s, prompt, t, is_wrapper(prompt), _mail_time(inp))
+        save_note(p, s)
+        return msg
     if prompt.startswith(LISTEN):   # 0.15.5 (WP4): the /listen self-wake is not operator activity (never stamps idle-wake)
         return None
     if steward:
@@ -704,6 +709,15 @@ def idle_prompt(inp, t, steward):
     return msg
 
 
+def _mail_time(inp):
+    """When mail last changed this chat's unread marker (0 when nothing is unread)."""
+    ag = load_note(note_path(inp)).get("agent")
+    try:
+        return os.path.getmtime(state_path(f"harness-unread-{ag}.json")) if ag else 0
+    except OSError:
+        return 0
+
+
 def idle_tool(inp, t):
     """PostToolUse idle logic (D3, D6): idle-wake on/off from responses; capture the armed send_later;
     update_trigger on the armed id (or a manual delete elsewhere) clears it. This code never asks for a delete (D-314f2)."""
@@ -746,6 +760,12 @@ def idle_tool(inp, t):
     if hits:
         s["on"] = hits[-1] == "on"
         ch = True
+    import peer_idle
+    pname = "peer_idle" if ti.get("op") == "peer_idle" else name
+    if peer_idle.on_tool(s, pname, _text(inp.get("tool_response")), t):
+        ch = True
+    moved, warn = peer_idle.unarmed_line(s, pname, ti)
+    ch, ret = ch or moved, ret or warn
     if name.endswith("send_later") and str(ti.get("message") or "").startswith(WAKE):
         trig, fire = parse_trigger(inp.get("tool_response"))
         if trig:

@@ -48,7 +48,9 @@ tag_new() {
     case "$v" in ""|*[!0-9A-Za-z._-]*) continue ;; esac
     tag="$pl-v$v"
     git rev-parse -q --verify "refs/tags/$tag" >/dev/null 2>&1 && continue
-    if git -c user.name=Braindono -c user.email=Braindono@users.noreply.github.com tag -a "$tag" -m "$pl $v" \
+    # 0.27.7: the tag message is the release's one-line plain note (CHANGELOG "Tag note:" line, guard-checked) when it has one
+    note="$("$PY" -I -B "$CHECK" note "plugins/$pl/CHANGELOG.md" "$v" --home "$XH" 2>/dev/null)" || note=""
+    if git -c user.name=Braindono -c user.email=Braindono@users.noreply.github.com tag -a "$tag" -m "${note:-$pl $v}" \
        && git -c credential.helper= -c credential.helper="$GH" push -q origin "refs/tags/$tag:refs/tags/$tag"; then
       echo "hatstand: tagged $tag"
       echo "hatstand: pushed_ref refs/tags/$tag $(git rev-parse "refs/tags/$tag")"

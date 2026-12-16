@@ -1,0 +1,110 @@
+[
+ {
+  "script": "harness.py",
+  "argv": [
+   "hook",
+   "pre-tool-use"
+  ],
+  "stdin": "{\"session_id\": \"{X}\", \"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"{X}\"}, \"cwd\": \"{X}\"}",
+  "kind": "text",
+  "refuse": false,
+  "stdin_json": true
+ },
+ {
+  "script": "harness.py",
+  "argv": [
+   "hook",
+   "post-tool-use"
+  ],
+  "stdin": "{\"session_id\": \"sess-1234\", \"tool_name\": \"Edit\", \"tool_input\": {\"file_path\": \"{X}\"}}",
+  "kind": "path",
+  "refuse": false,
+  "stdin_json": true
+ },
+ {
+  "script": "ask_gate.py",
+  "argv": [
+   "pre"
+  ],
+  "stdin": "{\"session_id\": \"{X}\", \"tool_name\": \"Edit\", \"tool_input\": {\"file_path\": \"/tmp/x\"}}",
+  "kind": "id",
+  "refuse": false,
+  "stdin_json": true
+ },
+ {
+  "script": "release_guard.py",
+  "argv": [
+   "post"
+  ],
+  "stdin": "{\"session_id\": \"sess-1234\", \"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"{X}\"}, \"tool_response\": \"{X}\"}",
+  "kind": "text",
+  "refuse": false
+ },
+ {
+  "script": "ctx_hook.py",
+  "argv": [
+   "virtue"
+  ],
+  "stdin": "{\"session_id\": \"{X}\", \"transcript_path\": \"{X}\"}",
+  "kind": "path",
+  "refuse": false,
+  "stdin_json": true
+ },
+ {
+  "script": "dreams_guard.py",
+  "argv": [],
+  "stdin": "{\"session_id\": \"sess-1234\", \"cwd\": \"/tmp\", \"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"{X}\"}}",
+  "kind": "text",
+  "refuse": false,
+  "stdin_json": true
+ },
+ {
+  "script": "hatstand_guard.py",
+  "argv": [
+   "."
+  ],
+  "stdin": "{X}\n",
+  "kind": "text",
+  "refuse": false,
+  "expect_nonzero": true
+ },
+ {
+  "script": "hatstand_guard.py",
+  "argv": [
+   "{X}"
+  ],
+  "stdin": "notes.md\n",
+  "kind": "path",
+  "refuse": false,
+  "expect_nonzero": true
+ },
+ {
+  "script": "dreams_guard.py",
+  "argv": [],
+  "stdin": "{\"session_id\": \"sess-1234\", \"cwd\": \"/tmp\", \"tool_name\": \"Write\", \"tool_input\": {\"file_path\": \"{HOME}/Claude/99_dreams/{X}\"}}",
+  "kind": "id",
+  "refuse": false,
+  "stdin_json": true,
+  "expect": "\"deny\""
+ },
+ {
+  "script": "restore_gate.py",
+  "argv": [
+   "pre"
+  ],
+  "stdin": "{\"session_id\": \"{X}\", \"cwd\": \"{X}\", \"tool_name\": \"Edit\", \"tool_input\": {\"file_path\": \"{X}\"}}",
+  "kind": "path",
+  "refuse": false,
+  "stdin_json": true
+ },
+ {
+  "script": "restore_gate.py",
+  "argv": [
+   "start"
+  ],
+  "stdin": "{\"session_id\": \"{X}\", \"source\": \"startup\", \"cwd\": \"{X}\", \"transcript_path\": \"{X}\"}",
+  "kind": "path",
+  "refuse": false,
+  "stdin_json": true
+ }
+]

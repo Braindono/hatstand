@@ -804,6 +804,7 @@ PLUGIN_ROOT = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.di
 # 0.22.0 (release gate): the gate and the drift check use the root this module was loaded from, never the env override, so a
 # CLAUDE_PLUGIN_ROOT pointed at a candidate cannot make the candidate grade itself.
 OWN_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SIM_GATE_TIMEOUT = 2400   # 0.27.8: the whole simulator run; above its per-child limit (release_sim.run) for every child
 RELEASE_GATE_ENABLED = True     # in-process switch for unit tests only; no CLI flag or env var changes it
 _SIM_CHILD = False              # set by sim_launcher.py inside the simulator's fenced child, so a candidate's gate never recurses
 
@@ -7703,11 +7704,13 @@ class Harness:
                "--gate-files", ",".join(gates),
                "--report-dir", os.path.dirname(os.path.abspath(root))]
         try:
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=SIM_GATE_TIMEOUT)
             rep = json.loads((p.stdout or "").strip().splitlines()[-1])
         except Exception as e:
             rep = {"ok": False, "failed": [f"G simulator did not run: {type(e).__name__}: {_clean_text(str(e), 200)}"]}
         failed += list(rep.get("failed") or [])
+        if rep.get("error") or not rep.get("checks"):   # 0.27.8: fail CLOSED; a sim that timed out or died reports no checks and no "failed"
+            failed.append("G simulator ran no checks: %s" % _clean_text(str(rep.get("error") or "no report"), 200))
         if not dry_run:
             self.store.append("release.sim", "system", {
                 "plugin": name_, "version": ver, "code_sha": code_sha(root, "plugin"), "ok": not failed,
@@ -8018,7 +8021,8 @@ class Harness:
                         "export", "restore_confirmed", "retire_other", "reload_force", "role_define", "role_assign",
                         "set_project", "idle_wake", "task_update_other", "tier_foundation", "corpus_index_pin", "retag_operator",
                         "release_scope", "hatstand_push", "lesson_curate",      # 0.24.0 (A-b2950 item 13): wake_pin removed (D-8ef51)
-                        "proctor_shadow", "case_severity", "case_close")   # 0.23.0 (A-08480 item 2): proctor case approvals
+                        "proctor_shadow", "case_severity", "case_close",   # 0.23.0 (A-08480 item 2): proctor case approvals
+                        "outside_check")   # 0.27.7: his consent for a cross-vendor check package; the signed grant is the only record of it
     NO_EXPIRY = ("lesson_curate", "case_severity", "case_close")   # 0.19.0 (D-c8590); 0.23.0: an S0 proposal waits for the operator
     # These two cannot run inside the CLI process (they act on the MCP server / bind a new chat): the grant authorizes
     # the SAME call from the requesting agent, which consumes it once (approval.consumed).
@@ -8044,6 +8048,8 @@ class Harness:
                 recs[i] = dict(d, state="pending", seq=ev.get("seq"))
             elif i in recs:
                 if t == "approval.granted":
+                    if not _opsign.human_ok(ev):
+                        continue   # 0.27.7 (critic B1): a grant root never consumed counts for nothing here either, whatever actor the line names
                     if d.get("args_digest") is not None and d.get("args_digest") != recs[i].get("args_digest"):
                         continue   # 0.23.0 item 1: a grant covers only the digest the operator saw (legacy grants carry none)
                     recs[i].update(state=d.get("state") or "granted", channel=d.get("channel"), result=d.get("result"))
@@ -8107,6 +8113,10 @@ class Harness:
             raise HarnessError("approval args must be plain JSON" + ("; use strings or whole numbers: a float cannot be signed" if "float" in str(e) else ""))
         if action == "proctor_shadow" and not (isinstance(args.get("on"), bool) and set(args) <= {"on", "reason"}):
             raise HarnessError("proctor_shadow: args {on: true|false, reason}")
+        if action == "outside_check":
+            err = self.outside_check_args_error(args)
+            if err:
+                raise HarnessError("outside_check: " + err)
         if action in ("case_severity", "case_close") and str(args.get("case") or "") not in self.state().cases:
             raise HarnessError(f"{action}: no case {_clean_text(args.get('case'), 12)}")
         if action in ("archive_operator", "pin_operator"):
@@ -8140,6 +8150,59 @@ class Harness:
         except Exception:
             pass
         return shape
+
+    OUTSIDE_CHECK_KEYS = ("kind", "scope", "sha256", "until", "company")
+
+    @classmethod
+    def outside_check_args_error(cls, args):
+        """0.27.7: the shape of an outside_check request (strings only), or the reason it is refused, else None. kind 1|2; scope package
+        (needs sha256, 64 hex; until optional), standing (needs until, YYYY-MM-DD) or revoke (cancels his earlier grants of the same kind
+        and sha256; with no sha256 it cancels every standing grant of that kind). company is a label for the approval line only."""
+        if set(args) - set(cls.OUTSIDE_CHECK_KEYS):
+            return "unknown keys " + ", ".join(sorted(set(args) - set(cls.OUTSIDE_CHECK_KEYS)))
+        if not all(isinstance(v, str) for v in args.values()):
+            return "every value must be a string"
+        if args.get("kind") not in ("1", "2"):
+            return 'kind must be "1" or "2" (kind 3 is never allowed in v1)'
+        sc, sha, until = args.get("scope"), args.get("sha256"), args.get("until")
+        if sc not in ("package", "standing", "revoke"):
+            return "scope must be package, standing or revoke"
+        if sha is not None and not re.fullmatch(r"[0-9a-f]{64}", sha):
+            return "sha256 must be 64 lowercase hex characters"
+        if until is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", until):
+            return "until must be YYYY-MM-DD"
+        if sc == "package" and not sha:
+            return "a package grant needs the sha256 of the package"
+        if sc == "standing" and (not until or sha):
+            return "a standing grant needs until and no sha256"
+        if sc == "revoke" and until:
+            return "a revoke names a sha256 (a package) or nothing (every standing grant of the kind); no until"
+        if args.get("company") is not None and len(args["company"]) > 80:
+            return "company is at most 80 characters"
+        return None
+
+    def outside_check_grants(self, today=None):
+        """0.27.7 (critic R1): the outside_check grants that count now, folded read-only from the ledger. Only a request he signed (state
+        granted through the terminal or the dashboard, digest unchanged) counts; a pending, denied, expired or agent-made one never does;
+        a later signed revoke cancels the earlier grants it names; a grant whose until date has passed is dropped. -> [{id, kind, scope,
+        sha256, until, company}] oldest first. today = YYYY-MM-DD (UTC) for the test."""
+        today = today or time.strftime("%Y-%m-%d", time.gmtime())
+        rows = sorted((r for r in self._approval_records().values() if r.get("action") == "outside_check"
+                       and r.get("state") == "granted" and r.get("channel") in ("cli-tty", "dashboard")
+                       and self.approval_digest("outside_check", r.get("args") or {}) == r.get("args_digest")),
+                      key=lambda r: r.get("seq") or 0)
+        live = []
+        for r in rows:
+            a = r.get("args") or {}
+            if self.outside_check_args_error(a):
+                continue
+            if a["scope"] == "revoke":
+                live = [g for g in live if not (g["kind"] == a["kind"] and (g["sha256"] == a.get("sha256") if a.get("sha256")
+                                                                            else g["scope"] == "standing"))]
+                continue
+            live.append({"id": r["id"], "kind": a["kind"], "scope": a["scope"], "sha256": a.get("sha256"),
+                         "until": a.get("until"), "company": a.get("company")})
+        return [g for g in live if not g["until"] or today <= g["until"]]
 
     def _check_reason_at_request(self, action, args):
         """0.27.2 (I2): the reason check apply would run, run when the request is raised, so he never signs something that cannot run. Same
@@ -8297,6 +8360,8 @@ class Harness:
             return self.hatstand_sync("operator", push=True, _approved=True)
         if action == "lesson_curate":
             return self.lesson_curate_apply(a)
+        if action == "outside_check":   # nothing runs: the signed grant itself is the record outside_check_grants() reads
+            return {"recorded": "outside_check", "kind": a.get("kind"), "scope": a.get("scope")}
         if action == "task_update_other":   # runs as the requesting agent (a task update is that agent's own act)
             return self.task_update(caller, a["task_id"], a["state"], a.get("note"), a.get("stage"), a.get("to"), a.get("digest"))
         if action == "tier_foundation":     # recorded as the requesting agent; the envoy-only rule is what the grant waives
@@ -9961,6 +10026,57 @@ def hook(event: str):
                     h.commit(st.current(aid), key, note=f"auto: {inp.get('tool_name')}", source="auto")
                 except HarnessError:
                     pass
+        elif event in ("factcheck-pre", "factcheck-stop"):
+            # 0.27.7 (his order B, 12-11): the pre-send fact check. pre = PreToolUse on harness_send (holds a send to the operator once per
+            # session and thread); stop = the final reply of an operator-facing role (one correction step). Fails open; the log carries
+            # counts only (no text, no path). All logic is in factcheck_hook.py; this wiring only supplies role, text, ledger view and state dir.
+            import factcheck_hook, ledger_view
+            cfg_ = factcheck_hook.load_cfg(section=load_config(h.home).get("factcheck"))
+            if cfg_.get("mode") == "off":
+                return
+            st = h.state()
+            aid = hook_agent(h, st, inp)
+            role = st.role_of(aid) if aid else None
+            ti = inp.get("tool_input") or {}
+            pre_ = event == "factcheck-pre"
+            if pre_:
+                if not re.search(r"harness_send$", str(inp.get("tool_name") or "")):
+                    return
+                text_, to_, thread_ = ti.get("body") or "", ti.get("to"), ti.get("reply_to")
+            else:
+                if not role or role not in cfg_["roles"]:
+                    return
+                text_, to_, thread_ = last_exchange(read_tail(inp.get("transcript_path") or ""), cap=200000)[1], None, None
+            if not text_:
+                return
+            import factcheck
+            ws_ = os.path.realpath(os.path.dirname(os.path.dirname(h.home)))   # the workspace root: two levels above the harness home
+            factcheck.ALLOWED_ROOTS = tuple(dict.fromkeys(factcheck.ALLOWED_ROOTS + (ws_,)))   # a (src: file) is read only under these roots
+            sdir_ = h._hook_state_dir()
+            res_ = {"action": "allow", "lines": [], "counts": {"checker_error": 1}}
+            try:
+                view_ = ledger_view.load(h.store.log, os.path.join(sdir_, "factcheck-ledger.json"))
+                res_ = factcheck_hook.evaluate("pre" if pre_ else "stop", text_, role, to_, ti.get("priority"), thread_, inp.get("session_id") or "",
+                                               sdir_, view_, cfg_, bool(inp.get("stop_hook_active")))
+            except Exception:   # the ledger view failed before evaluate ran: count it in the daily tally too (critic W1); mail stays fail-open
+                try:
+                    res_["counts"]["mail_curator"] = factcheck_hook.error_tally(sdir_)
+                except Exception:
+                    pass
+            counts_ = res_.get("counts") or {}
+            if counts_ and aid:
+                h.store.append("hook.factcheck", aid, dict({"agent": aid, "role": role, "event": "pre" if pre_ else "stop", "action": res_["action"]},
+                                                          **{k: v for k, v in counts_.items() if k != "mail_curator"}))
+            if counts_.get("mail_curator") and aid:   # more than 5 checker errors in a day: the curator hears once
+                try:
+                    h.send(SYSTEM_SENDER, "role:curator", "The fact check hook raised more than 5 checker errors today; it fails open, so mail still goes out.",
+                           subject="fact check: checker errors today", kind="notice")
+                except Exception:
+                    pass
+            out_ = factcheck_hook.render("pre" if pre_ else "stop", res_)
+            if out_:
+                sys.stdout.write(out_)
+                sys.stdout.flush()
         elif event == "idcheck":
             # 0.25.0 (item 18): PostToolUse after harness_send / harness_record, observe only: a cited corpus id that is unknown, or whose title does
             # not match its citing sentence, gets one short line; silent on a match; every checked id logs hook.idcheck; never blocks.
@@ -10269,7 +10385,8 @@ def main(argv=None):
     s = sub.add_parser("dashboard"); s.add_argument("--out")
     s = sub.add_parser("alarm-scan", help="0.22.0: run the nudge delivery alarm scan once (Harness sync job); 0 model tokens")
     s = sub.add_parser("hook"); s.add_argument("event", choices=["session-start", "pre-compact", "pre-tool-use",
-                                                                 "post-tool-use", "post-bind", "session-end", "stop", "prompt", "idcheck"])
+                                                                 "post-tool-use", "post-bind", "session-end", "stop", "prompt", "idcheck",
+                                                                 "factcheck-pre", "factcheck-stop"])
     a = p.parse_args(argv)
     if a.home:
         os.environ["HARNESS_HOME"] = a.home

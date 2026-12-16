@@ -295,6 +295,7 @@ class Approvals(Base):
         x = self.adm("case", cur, action="open", source={"seq": 1}, severity="S2", magnitude={"recoverability": 1, "radius": 1, "cost": 1})["case"]
         seen["case_severity"] = self.adm("case", cur, action="request_severity", case=x, old="S2", new="S3", reason="r")
         seen["case_close"] = self.adm("case", cur, action="request_close", case=x, outcome="wont_fix", reason="r")
+        seen["outside_check"] = self.adm("outside_check", cur, kind="2", scope="standing", until="2027-01-01")   # 0.27.7
         self.assertEqual(set(seen), set(H.Harness.APPROVAL_ACTIONS))
         for action, r in seen.items():
             self.assertEqual((r.get("action"), r["pending"][:2]), (action, "A-"), (action, r))

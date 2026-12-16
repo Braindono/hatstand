@@ -28,6 +28,7 @@ def make_home(terms=TERMS, ledger=True, terms_file=True):
     # 0.24.0 item 17: the guard also needs the identity list (synthetic values; tests/test_c240_item17.py covers it)
     with open(os.path.join(home, "_harness", "data", G.IDENTITY_FILE), "w") as f:
         f.write("user zzsynthuser\n")
+    _env.employer_fixture(home)         # 0.27.8: the employer rule fails closed without a source
     return home
 
 
@@ -118,6 +119,27 @@ class PrivateTerms(Base):
         with open(os.path.join(home, "_harness", "data", "private-terms.txt"), "w") as f:      # the wrong file name is not read
             f.write("zorgblat\n")
         self.assertIn("cannot be read", G.check(self.root, [self.put("t.md", "ok\n")], home)[0][1])
+
+
+class AllowedUrl(Base):
+    """Operator choice 12-10: one exact address passes although it holds a term; everything else with the term is refused."""
+    TERM = "freder" + "ick"
+    URL = "https://bt" + TERM + ".com/hatstand/"
+
+    def setUp(self):
+        super().setUp()
+        self.home = make_home(TERMS + [self.TERM, "bt" + self.TERM])
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+    def test_the_exact_address_passes(self):
+        for text in ("[site](%s)\n" % self.URL, "See %s\n" % self.URL, "See %s.\n" % self.URL, "<%s>\n" % self.URL):
+            self.assertFalse(self.check(self.put("README.md", text)), text)
+
+    def test_the_bare_term_and_any_other_address_are_refused(self):
+        base = self.URL[:-len("hatstand/")]
+        for text in (self.TERM, "bt" + self.TERM + ".com", base, self.URL[:-1], self.URL + "x", self.URL + "?a=1", self.URL + "#a",
+                     "http" + self.URL[5:], "https://a.test/?u=" + self.URL, self.URL + ".evil", "see %s and %s" % (self.URL, self.TERM)):
+            self.assertTrue(self.check(self.put("README.md", text + "\n")), text)
 
 
 class FailClosed(Base):

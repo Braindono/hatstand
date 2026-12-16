@@ -45,13 +45,18 @@ content-checked like any file. Changing the fixture means changing the pin here,
    e. workspace layout: the operator's workspace folder under the home, the app-support folder and the agent session
       folder are refused; docs use the <home> and <workspace> placeholders.
    The identity list <lists>/hatstand-private-identity.txt (`user|host|email <value>` lines; kept by the curator, never
-   packaged) is required: missing, empty or not understood is a STOP."""
+   packaged) is required: missing, empty or not understood is a STOP.
+6. 0.27.8: employer names. Commit messages, tag objects and ref names are refused when they name an employer (the Career/Applied
+   folder names and the two Hub mirrors; see load_employers). Dictionary-word employers count only capitalized; common-word employers listed by sha256 count only capitalized or
+   in a slug. No employer source is a STOP. The refusal never prints the name."""
+import glob
 import gzip
 import hashlib
 import json
 import os
 import re
 import sys
+import unicodedata
 
 FIXTURE = "plugins/crew-coordinator/tests/fixtures/steward-r045/"
 FIXTURE_MANIFEST_SHA256 = "b2644821766cd1e524da99ced5cbcd0db9d7281377b0062ecb515cc173c597c4"
@@ -287,6 +292,18 @@ EMAIL_RX = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(
 EMAIL_OK_DOMAINS = ("example.com", "example.org", "example.net", "users.noreply.github.com")
 EMAIL_OK_TLDS = ("invalid", "test", "example", "localhost")
 EMAIL_OK_ADDRESSES = ("noreply" + "@anthropic.com", "git" + "@github.com")   # in pieces: the item 15 tree check allows neither
+# Operator choice 12-10: this one address may appear although it carries a private term. Exact match only: nothing that could extend
+# the address (path, query, fragment, userinfo) may touch either end; a final full stop is fine. Only the private-term search skips it.
+ALLOWED_URLS = ("https://btfrederick.com/hatstand/",)
+_URLISH = r"[A-Za-z0-9_\-/?#=&%~:@+]"
+ALLOWED_URL_RX = re.compile(r"(?<!%s)(?<![A-Za-z0-9]\.)(?:%s)(?!%s|\.[A-Za-z0-9])" % (_URLISH, "|".join(map(re.escape, ALLOWED_URLS)), _URLISH))
+
+
+def term_text(text):
+    """The text the private-term search reads: the allowed addresses blanked, line numbers unchanged."""
+    return ALLOWED_URL_RX.sub(" ", text)
+
+
 # Credential patterns, adapted from public rule sets (gitleaks style), copied and reviewed, not installed.
 CRED_RULES = [
     ("a GitHub token", r"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{16,}"),
@@ -320,7 +337,7 @@ WORKSPACE_RX = re.compile("|".join([
     re.escape("local-agent-mode" + "-sessions"),
 ]))
 RULE = {"a": "rule 5a home/user", "b": "rule 5b host name", "c": "rule 5c email", "d": "rule 5d credential",
-        "e": "rule 5e workspace path", "t": "private term", "c4": "corpus title"}
+        "e": "rule 5e workspace path", "t": "private term", "c4": "corpus title", "emp": "employer name"}
 
 
 class Hit(tuple):
@@ -409,12 +426,125 @@ def _words_rx(words):
     return re.compile(r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % alt, re.I)
 
 
+# ---- 0.27.8: the employer-name rule (commit messages, tag objects, ref names; the critic's note of 12-10) ----
+# Sources, as data and never run: the folder NAMES under <workspace>/Career/Applied ("<n> DONE <employer> - <role>"; a folder is never
+# opened) and the employer or company of each row of two Hub mirrors, the sources the hatstand export's deny check reads. A name-only
+# entry (a common word that is also an employer, listed by sha256 in hatstand-employer-name-only.sha256) counts only when written
+# capitalized or inside a slug such as "<name>-senior-pm"; every other entry is case-blind. The refusal never prints a name.
+# Fails closed: no employer found or an unreadable mirror sets Rules.fatal.
+EMP_NAME_ONLY_FILE = "hatstand-employer-name-only.sha256"
+EMP_FOLDER = re.compile(r"^\d+ DONE (.+?) - ")
+EMP_MIRRORS = ("mirror_sprint_queue.json", "mirror_pipeline.json")
+
+
+def emp_normalize(text):
+    t = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join(re.sub(r"[^\w]|_", " ", t).split())
+
+
+def _emp_mirror_employers(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            docs = json.load(f)["docs"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise OSError("mirror unreadable")
+    out = set()
+    for d in docs if isinstance(docs, list) else []:
+        data = d.get("data") if isinstance(d, dict) and isinstance(d.get("data"), dict) else {}
+        # critic 12-15 N3: a row with no employer or company adds nothing (the first word of its id was mostly a common word)
+        out.update(emp_normalize(x) for x in (data.get("employer"), data.get("company")) if isinstance(x, str) and emp_normalize(x))
+    if not out:
+        raise OSError("mirror empty")
+    return out
+
+
+def _emp_name_only_hashes(lists_dir):
+    try:
+        with open(os.path.join(lists_dir, EMP_NAME_ONLY_FILE), encoding="utf-8") as f:
+            return {ln.strip() for ln in f if re.fullmatch(r"[0-9a-f]{64}", ln.strip())}
+    except OSError:
+        return set()     # a missing file means every entry stays case-blind (the stricter reading)
+
+
+def _emp_phrase_rx(phrases):
+    alts = ["[\\W_]+".join(re.escape(w) for w in p.split()) for p in sorted(phrases, key=len, reverse=True) if p.split()]
+    return re.compile(r"(?<![^\W_])(?:%s)(?![^\W_])" % "|".join(alts), re.I) if alts else None
+
+
+EMP_WORDS_FILE = "/usr/share/dict/words"
+
+
+def _emp_dictionary(path):
+    """Lower-case single words of the system word list (empty when there is none, which keeps every entry case-blind: the stricter reading)."""
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            return {w.strip().lower() for w in f if w.strip().isalpha()}
+    except OSError:
+        return set()
+
+
+def load_employers(home, lists_dir, applied_dir=None, mirrors=None, words_file=None):
+    """-> (strict_rx, name_only_rx, problem). Folder names come from <workspace>/Career/Applied AND, when present, <home>/Career/Applied
+    (a union, so a planted folder under the home can add names but never remove one); applied_dir replaces both (tests)."""
+    workspace = os.path.dirname(os.path.dirname(os.path.realpath(home)))
+    dirs = [applied_dir] if applied_dir else [os.path.join(workspace, "Career", "Applied"), os.path.join(home, "Career", "Applied")]
+    mirrors = mirrors or [os.path.join(home, "_harness", "hub_feed", m) for m in EMP_MIRRORS]
+    emp = set()
+    for d in dirs:
+        for p in glob.glob(os.path.join(d, "*", "*")):
+            m = EMP_FOLDER.match(os.path.basename(p))
+            if m and emp_normalize(m.group(1)):
+                emp.add(emp_normalize(m.group(1)))
+    if not emp:
+        return None, None, "no employer names can be read from the Applied folder names (fail closed)"
+    try:
+        for p in mirrors:
+            emp |= _emp_mirror_employers(p)
+    except OSError as e:
+        return None, None, "an employer source cannot be read: %s (fail closed)" % e
+    emp = {e for e in emp if len(e.replace(" ", "")) >= 2}
+    h = _emp_name_only_hashes(lists_dir)
+    # critic 12-15: an entry of 2 letters is far too loose case-blind, so it counts as a name only (capitalized or in a slug)
+    words = _emp_dictionary(words_file or EMP_WORDS_FILE)
+    # critic R1 (12-15): an entry that is an ordinary dictionary word counts as a name only; so does one listed by hash, and one of 2 letters
+    nom = {e for e in emp if hashlib.sha256(e.encode("utf-8")).hexdigest() in h or len(e.replace(" ", "")) <= 2}
+    # critic R1 part 2: a dictionary-word entry counts ONLY capitalized (no slug match), or "<word>-based" would stop a commit
+    cap = {e for e in emp if e in words} - nom
+    return _emp_phrase_rx(emp - nom - cap), (_emp_phrase_rx(nom), _emp_phrase_rx(cap)), None
+
+
+def _emp_name_hit(m):
+    """Capitalized, or hyphen-joined to a letter or digit on either side (a slug)."""
+    s, a, b = m.string, m.start(), m.end()
+    return (m.group()[:1].isupper() or re.match(r"-[^\W_]", s[b:b + 2]) is not None
+            or (a >= 2 and re.match(r"[^\W_]-", s[a - 2:a]) is not None))
+
+
+def emp_text(text):
+    """The text the employer search reads (critic 12-15 B1, N1): the allowed addresses and the exact link blanked, NFKC applied, format
+    characters (zero-width, soft hyphen) removed, the German sharp s spelled ss. The original case stays for the name-only capital test."""
+    t = ALLOWED_URL_RX.sub(" ", text)
+    for a in EMAIL_OK_ADDRESSES:
+        t = re.sub(re.escape(a), " ", t, flags=re.I)
+    t = unicodedata.normalize("NFKC", t)
+    return "".join(c for c in t if unicodedata.category(c) != "Cf").replace("\u00df", "ss")
+
+
+def employer_hit(text, strict_rx, name_only_rx):
+    if strict_rx is not None and strict_rx.search(text):
+        return True
+    slug_rx, cap_rx = name_only_rx if isinstance(name_only_rx, tuple) else (name_only_rx, None)
+    return ((slug_rx is not None and any(_emp_name_hit(m) for m in slug_rx.finditer(text)))
+            or (cap_rx is not None and any(m.group()[:1].isupper() for m in cap_rx.finditer(text))))
+
+
 class Rules:
     """Everything the checks need, loaded once: corpus titles, private terms, the identity list and this machine's names.
     A missing or unreadable list sets .fatal; the caller STOPs with nothing committed or pushed (no override)."""
 
-    def __init__(self, home, lists_dir=None):
+    def __init__(self, home, lists_dir=None, applied_dir=None, words_file=None):
         self.fatal, self.titles, self.terms_rx = None, set(), None
+        self.emp_strict_rx = self.emp_name_rx = None
         self.users_rx = self.hosts_rx = None
         self.users, self.emails = set(), set()
         self.identity_sha = None
@@ -436,6 +566,8 @@ class Rules:
             self.users = {u.lower() for u in users | mu} - ALLOWED_USERS
             self.users_rx = _words_rx(self.users)
             self.hosts_rx = _words_rx(hosts | mh)
+        if not self.fatal:
+            self.emp_strict_rx, self.emp_name_rx, self.fatal = load_employers(home, lists_dir, applied_dir, words_file=words_file)
 
 
 def email_ok(local, domain, rules):
@@ -484,10 +616,13 @@ def text_hits(text, rules, creds=True):
 def check_text(where, label, text, rules):
     """Commit headers and messages, tag objects and ref names: the identity, email, credential, workspace, term and title rules."""
     hits = [Hit(where, label, ln, r, why) for r, ln, why in text_hits(text, rules)]
-    m = rules.terms_rx.search(text) if rules.terms_rx else None
+    plain = term_text(text)
+    m = rules.terms_rx.search(plain) if rules.terms_rx else None
     if m:
-        hits.append(Hit(where, label, _line(text, m.start()), RULE["t"],
+        hits.append(Hit(where, label, _line(plain, m.start()), RULE["t"],
                         "contains a private term (line %d of the local %s)" % (int(m.lastgroup[1:]), TERMS_FILE)))
+    if employer_hit(emp_text(text), rules.emp_strict_rx, rules.emp_name_rx):
+        hits.append(Hit(where, label, None, RULE["emp"], "names an employer (the name is not printed)"))
     for t in rules.titles:
         if t in text:
             hits.append(Hit(where, label, None, RULE["c4"], "contains a live corpus title (%d chars)" % len(t)))
@@ -553,9 +688,10 @@ def check_blobs(items, rules, get_blob=None, where="(staged)"):
             if why:
                 old = Hit(where, name, None, "structural", why)
         if not old:
-            m = rules.terms_rx.search(text)
+            plain = term_text(text)
+            m = rules.terms_rx.search(plain)
             if m:
-                old = Hit(where, name, _line(text, m.start()), RULE["t"],
+                old = Hit(where, name, _line(plain, m.start()), RULE["t"],
                           "contains a private term (line %d of the local %s)" % (int(m.lastgroup[1:]), TERMS_FILE))
         if not old:
             for t in rules.titles:

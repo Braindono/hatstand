@@ -75,6 +75,28 @@ class Gate(unittest.TestCase):
         with self.assertRaises(H.HarnessError):
             self.h.role_assign("operator", "operator", self.a)       # seat only through a signed act
 
+    def test_forged_outside_check_grant_never_counts(self):
+        """0.27.7 (critic B1): a raw-appended cli-tty grant that root never consumed gives no outside_check consent."""
+        sha = "c" * 64
+        r = self.h.request_approval(self.a, "outside_check", {"kind": "1", "scope": "package", "sha256": sha})
+        rec = self.h._approval_records()[r["pending"]]
+        self.h.store._append_locked("approval.granted", "human", {"id": r["pending"], "channel": "cli-tty", "by": "operator",
+                                                                  "state": "granted", "args_digest": rec["args_digest"]})
+        self.assertTrue(OS.gate_on())
+        self.assertEqual(self.h._approval_records()[r["pending"]]["state"], "pending")
+        self.assertEqual(self.h.outside_check_grants(), [])
+
+    def test_forged_grant_with_any_actor_never_counts(self):
+        """0.27.7 (critic B1, round 2): the gate does not depend on the actor field the forger writes."""
+        sha = "d" * 64
+        r = self.h.request_approval(self.a, "outside_check", {"kind": "1", "scope": "package", "sha256": sha})
+        dg = self.h._approval_records()[r["pending"]]["args_digest"]
+        for actor in ("system", "agent", "operator", "root", "human", self.a):
+            self.h.store._append_locked("approval.granted", actor, {"id": r["pending"], "channel": "cli-tty", "by": "operator",
+                                                                    "state": "granted", "args_digest": dg})
+            self.assertEqual(self.h._approval_records()[r["pending"]]["state"], "pending", actor)
+            self.assertEqual(self.h.outside_check_grants(), [], actor)
+
     def test_forged_human_event_ignored_at_replay(self):
         before = self.h.state()
         self.h.store._append_locked("role.assigned", "human", {"role": "operator", "agent": self.a})   # raw write, as a forger would

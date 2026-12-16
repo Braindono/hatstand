@@ -58,6 +58,9 @@ def build_ledger(dest, root, n_messages=3000, n_agents=5):
         h.corpus.refresh()                                                      # last, so the index is newer than the corpus stamp (auto_lookup skips an older one)
         banner = h.card(h.state(), ids[-1])["banner"]
         _write(os.path.join(home, "_harness", "config.json"), json.dumps({"idcheck_observe_until": future(), "auto_lookup": "on", "lesson_cue": "on"}))
+        # 0.27.8 (order A): the gate hooks need a session record to act on: a restore-gate record (nothing read yet) and a cap-gate record past its cap
+        _write(os.path.join(home, "_harness", "restore_gate", SID + ".json"), json.dumps({"t": time.time(), "reads": [], "registered": False, "transcript": ""}))
+        _write(os.path.join(home, "_harness", "cap_gate", SID + ".json"), json.dumps({"cap": 1000, "used": 1200, "pct": 120}))
         _write(os.path.join(home, "_harness", "retired_sessions.json"), json.dumps({"sessions": {SID_RETIRED: {"successor_name": "X", "at": "2026-01-01"}}}))
         _write(os.path.join(home, TRANSCRIPT), "\n".join(json.dumps(x) for x in (
             {"type": "user", "message": {"role": "user", "content": "please finish the release"}},
@@ -134,10 +137,17 @@ def cases(home, info):
         ("PostToolUse", "harness.py hook idcheck"): ({"tool_name": "mcp__x__harness_send", "tool_input": {"subject": "s", "body": "per D-abcde we ship"}, "tool_response": {}},
                                                      ("event", "hook.idcheck")),
         ("PostToolUse", "attach_hook.py"): ({"tool_name": "Artifact", "tool_input": {"files": {"attach-noop.txt": "x"}},
-                                             "tool_response": "Published artifact/Bh95vCZDid4tqAZog6EYP8 (Version 1, version id 1-a)"}, ("file", "_harness/attach_shapes.jsonl")),
+                                             "tool_response": "Published artifact/Bh95vCZDid4tqAZog6EYP8 (Version 1, version id 1-a)"}, ("file", "_harness/attach_ok.jsonl")),
+        ("PreToolUse", "harness.py hook factcheck-pre"): ({"tool_name": "mcp__x__harness_send", "tool_input": {"to": "role:curator", "body": "The file /opt/nowhere/x.md is done."}},
+                                                          ("event", "hook.factcheck")),
         ("PreToolUse", "cap_gate.py pre"): ({"tool_name": "Agent", "tool_input": {"prompt": "list the files", "description": "d"}}, ("file", "_harness/cap_gate/log.jsonl")),
         ("PostToolUse", "cap_gate.py post"): ({"tool_name": "mcp__x__harness_inbox", "tool_response": "mail\n  cap: 40k", "transcript_path": os.path.join(home, TRANSCRIPT)},
                                              ("file", "_harness/cap_gate/%s.json" % SID)),
+        ("SessionStart", "restore_gate.py start"): ({"source": "startup"}, ("file", "_harness/restore_gate/%s.json" % SID)),
+        ("PreToolUse", "restore_gate.py pre"): ({"tool_name": "Edit", "tool_input": {"file_path": "x"}}, ("file", "_harness/restore_gate/log.jsonl")),
+        ("PostToolUse", "restore_gate.py post"): ({"tool_name": "Read", "tool_input": {"file_path": os.path.join(home, "rules", "CORE.md")}},
+                                                  ("file", "_harness/restore_gate/%s.json" % SID)),
+        ("PreToolUse", "cap_gate.py gate"): ({"tool_name": "Edit", "tool_input": {"file_path": "x"}}, ("file", "_harness/cap_gate/deny_log.jsonl")),
         ("SessionEnd", "harness.py hook session-end"): ({"reason": "other"}, ("event", "agent.idle")),
         ("UserPromptSubmit", "ctx_hook.py"): ({"prompt": "hello"}, ("file", "state/harness-idle-" + SID + ".json")),
         ("UserPromptSubmit", "auto_lookup.py"): ({"prompt": "what did we decide about the release gate"}, ("file", "_harness/lookup_spool.jsonl")),
@@ -147,5 +157,6 @@ def cases(home, info):
         ("UserPromptSubmit", "ctx_hook.py virtue"): ({"prompt": "he named a virtue: poetic brevity"}, ("event", "hook.virtue")),
         ("UserPromptSubmit", "lesson_cue.py"): ({"prompt": "push it to main"}, ("out", "Lesson N-ddddd")),
         ("Stop", "harness.py hook stop"): ({"transcript_path": os.path.join(home, TRANSCRIPT)}, ("event", "restore.slot")),
+        ("Stop", "harness.py hook factcheck-stop"): ({"transcript_path": os.path.join(home, TRANSCRIPT)}, ("event", "hook.factcheck")),
         ("Stop", "ask_gate.py stop"): ({"transcript_path": os.path.join(home, TRANSCRIPT_Q)}, ("event", "hook.askgate")),
     }

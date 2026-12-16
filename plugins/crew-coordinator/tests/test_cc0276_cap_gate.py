@@ -70,9 +70,9 @@ class Cap(unittest.TestCase):
         self.assertIsNone(self.call(tool="mcp__x__harness_inbox", response=[{"type": "text", "text": "mail\n  cap: 10k\n"}]))
         self.write(self.main, turn("m2", 12000))
         self.assertIn("ask before spending more", self.call())
-        self.call(tool="mcp__x__harness_inbox", response="  cap: 0k")
+        self.call(tool="mcp__x__harness_inbox", response="  cap: 0k")           # order A rev 1: a disarm with no sender is ignored
         self.write(self.main, turn("m3", 90000))
-        self.assertIsNone(self.call())
+        self.assertIn("Stop line passed", self.call())
 
     def test_hook_never_fails_a_tool(self):
         env = dict(os.environ, HARNESS_HOME=self.home)

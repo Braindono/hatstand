@@ -17,9 +17,13 @@ OLD_LIST = {"files": [{"path": "attach-noop.txt", "content": "x"}], "remove": []
 
 
 def mkhome(tc, config=None):
+    """0.27.8: the log-only path these rows test is now the attach_messages false path (order A block 2 turned the messages on by default;
+    tests/test_order_a_block2.py covers the default), so a home with no config here gets attach_messages false."""
     d = tempfile.mkdtemp(prefix="i1-")
     tc.addCleanup(shutil.rmtree, d, True)
     os.makedirs(os.path.join(d, "_harness"))
+    if config is None:
+        config = {"attach_messages": False}
     if config is not None:
         with open(os.path.join(d, "_harness", "config.json"), "w") as f:
             json.dump(config, f)
@@ -119,11 +123,16 @@ def r_messages_error(tc): _messages(tc, {"error": "forbidden"}, "NOT CONFIRMED")
 
 
 def r_messages_default_off(tc):
-    tc.assertFalse(AH.messages_on(mkhome(tc)))
-    tc.assertFalse(AH.messages_on(mkhome(tc, {"attach_messages": "true"})))
+    """0.27.8: the name is kept for the matrix row; since order A block 2 the messages are ON unless config attach_messages is false."""
+    d = tempfile.mkdtemp(prefix="i1-")
+    tc.addCleanup(shutil.rmtree, d, True)
+    os.makedirs(os.path.join(d, "_harness"))
+    tc.assertTrue(AH.messages_on(d))                                                  # no config file: the default (on)
+    tc.assertTrue(AH.messages_on(mkhome(tc, {"attach_messages": "true"})))
+    tc.assertFalse(AH.messages_on(mkhome(tc)))                                        # mkhome's own default here is attach_messages false
     tc.assertFalse(AH.messages_on(mkhome(tc, {"attach_messages": False})))
     tc.assertTrue(AH.messages_on(mkhome(tc, {"attach_messages": True})))
-    tc.assertFalse(AH.messages_on(tempfile.mkdtemp(prefix="nohome-")))
+    tc.assertTrue(AH.messages_on(tempfile.mkdtemp(prefix="nohome-")))
 
 
 def r_home_absent(tc):
@@ -139,7 +148,7 @@ def r_home_read_only(tc):
     os.chmod(os.path.join(home, "_harness"), stat.S_IRUSR | stat.S_IXUSR)
     tc.addCleanup(os.chmod, os.path.join(home, "_harness"), stat.S_IRWXU)
     tc.assertEqual(run_main(tc, home, post("Artifact", ADD, OK_FRAGMENT)), (0, ""))
-    tc.assertEqual(os.listdir(os.path.join(home, "_harness")), [])
+    tc.assertEqual(os.listdir(os.path.join(home, "_harness")), ["config.json"])      # only the config mkhome wrote
 
 
 def r_log_locked(tc):

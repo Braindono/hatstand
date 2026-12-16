@@ -2719,8 +2719,11 @@ def listen(h, agent, action="status"):
         return {"ok": True, "allowed": "harness_inbox and routine coordination only; no approvals, publishes, pins, archives or gated ops",
                 "open": n_open, "open_ids": ids}
     # arm / rearm
-    why = None
-    if not n_open:
+    import listen_hours      # 0.27.7: the operator's window (operator.json listen.hours)
+    why = listen_hours.refusal(__import__("harness")._operator_file()[0].get("listen"), now)
+    if why:
+        pass
+    elif not n_open:
         why = "no open task or owed reply (computed from the ledger)"
     elif action == "rearm" and not mine:
         why = "not armed or expired"

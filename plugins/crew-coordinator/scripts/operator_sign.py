@@ -109,10 +109,37 @@ def request_file(home, kind, events, requester="harness", ttl=900, detail=None):
     sha = hashlib.sha256(raw).hexdigest()
     d = os.path.join(home, "_harness", "operator-pending")
     os.makedirs(d, mode=0o755, exist_ok=True)
+    same = _live_twin(d, req)           # 0.27.8: running approve twice must not file a second request for the same approval
+    if same:
+        return same
     rid = sha[:12]
     with open(os.path.join(d, rid + ".json"), "wb") as f:
         f.write(raw)
     return rid, os.path.join(d, rid + ".json"), sha
+
+
+def _live_twin(d, req):
+    """The pending, unexpired request file with the same kind, requester, events and detail as `req`: -> (id, path, sha256) or None.
+    The created and expires times are not compared; the file that is already there keeps its own (a signature covers its bytes)."""
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return None
+    for n in names:
+        if not n.endswith(".json"):
+            continue
+        p = os.path.join(d, n)
+        try:
+            with open(p, "rb") as f_:
+                raw = f_.read()
+            old = json.loads(raw)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(old, dict) or old.get("expires", 0) <= time.time() + 60:   # critic N6: never hand out one about to expire
+            continue
+        if all(old.get(k) == req.get(k) for k in ("v", "kind", "requester", "events", "detail")):
+            return n[:-5], p, hashlib.sha256(raw).hexdigest()
+    return None
 
 
 def role_assign_events(h, role, aid):

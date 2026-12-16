@@ -159,8 +159,8 @@ class Sim(unittest.TestCase):
         self.assertEqual(r["checks"]["I8"], [])
 
     def test_an_added_approval_action_needs_the_scope(self):
-        cand = candidate(self.tmp, patch={"scripts/harness.py": ('"case_close")   # 0.23.0 (A-08480 item 2): proctor case approvals',     # 0.23.0: the tuple's end moved
-                                                                 '"case_close", "sim_extra")   # 0.23.0 (A-08480 item 2): proctor case approvals')})
+        cand = candidate(self.tmp, patch={"scripts/harness.py": ('"outside_check")   # 0.27.7:',     # 0.27.7: the tuple's end moved
+                                                                 '"outside_check", "sim_extra")   # 0.27.7:')})
         answer_all(cand)
         self.assertIn("I5 approval action added without scope: sim_extra", self.run_sim(cand)["failed"])
         self.assertNotIn("I5 approval action added without scope: sim_extra", self.run_sim(cand, allow_actions=["sim_extra"])["failed"])
@@ -338,6 +338,17 @@ class Gate(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(self.home, "_harness", "release_prehash.json")))
         self.assertIn(ev[0]["data"]["code_sha"], self.h.state().sim_pass_codes)
 
+    def test_a_simulator_that_timed_out_or_ran_no_checks_refuses(self):
+        for out in ({"ok": False, "error": "TimeoutExpired: scenario timed out after 900 seconds"}, {"ok": True, "failed": [], "checks": {}}):
+            with mock.patch.object(H.subprocess, "run", return_value=mock.Mock(stdout=json.dumps(out) + "\n", returncode=2)):
+                f, _ = self.h._release_gate(ROOT, "crew-coordinator", "9.9.9", self.h.state(), True)
+                self.assertTrue(f and f[-1].startswith("G simulator ran no checks"), f)
+                with self.assertRaises(H.HarnessError):
+                    self.h.publish_release(path=ROOT, build=True, pkg=os.path.join(self.tmp, "p.plugin"))
+        with mock.patch.object(H.subprocess, "run", side_effect=H.subprocess.TimeoutExpired("sim", 1)):
+            f, _ = self.h._release_gate(ROOT, "crew-coordinator", "9.9.9", self.h.state(), True)
+        self.assertTrue(any("did not run" in x for x in f), f)
+
     def test_publish_refuses_on_failure_and_the_override_names_the_checks(self):
         with self.fake_sim(False, ["I1 local file archived: x"]):
             with self.assertRaises(H.HarnessError) as e:
@@ -395,14 +406,14 @@ class Drift(unittest.TestCase):
         self.assertEqual(len(self.drifts()), 1)
         notes = [m for m in self.h.state().messages.values() if m.get("subject") == "harness drift"]
         self.assertEqual(len(notes), 1)
-        with mock.patch.object(H.subprocess, "run", return_value=mock.Mock(stdout='{"ok": true, "failed": []}\n')):
+        with mock.patch.object(H.subprocess, "run", return_value=mock.Mock(stdout='{"ok": true, "failed": [], "checks": {"I1": []}}\n')):
             f, _ = self.h._release_gate(ROOT, "crew-coordinator", "9.9.9", self.h.state(), True)
         self.assertTrue(f and f[0].startswith("D installed code"))
         other = self.h.register(project="harness-ops", model=MODEL, task="t")["id"]
         with self.assertRaises(H.HarnessError):
             self.h.drift_explain(other, self.own[:12], "hand copy")
         self.h.drift_explain(cur, self.own[:12], "hand copy for a hotfix test")
-        with mock.patch.object(H.subprocess, "run", return_value=mock.Mock(stdout='{"ok": true, "failed": []}\n')):
+        with mock.patch.object(H.subprocess, "run", return_value=mock.Mock(stdout='{"ok": true, "failed": [], "checks": {"I1": []}}\n')):
             f, _ = self.h._release_gate(ROOT, "crew-coordinator", "9.9.9", self.h.state(), True)
         self.assertEqual(f, [])
 

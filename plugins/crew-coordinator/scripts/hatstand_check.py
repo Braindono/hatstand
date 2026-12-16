@@ -481,6 +481,24 @@ def report(hits):
     return 1 if hits else 0
 
 
+NOTE_OK = re.compile(r"[A-Za-z0-9 .,;:'()/+-]{1,90}")
+
+
+def tag_note(changelog, version):
+    """0.27.7: the one-line plain note of a release tag. The `Tag note: <sentence>` line inside the CHANGELOG block of `version` (a line
+    starting `## <version>`, until the next `## `), 90 characters or fewer, from a plain character set. Else None (the tag keeps
+    `<plugin> <version>`). The caller still runs the guard's text rules over it."""
+    inside = False
+    for ln in changelog.splitlines():
+        if ln.startswith("## "):
+            head = ln[3:].split(" ", 1)[0].rstrip(":").lstrip("v")
+            inside = head == version
+        elif inside and ln.startswith("Tag note:"):
+            note = ln[len("Tag note:"):].strip()
+            return note if NOTE_OK.fullmatch(note) else None
+    return None
+
+
 def main(argv):
     args = list(argv[1:])
     if not args:
@@ -520,6 +538,17 @@ def main(argv):
             print("hatstand: daily: done, %d problem(s)" % len(probs))     # the end line the operator step waits for
             return 1 if probs else 0
         rules = load_rules(home, lists_dir)
+        if cmd == "note":     # note <CHANGELOG.md> <version> --home H: prints the tag note when it passes the guard, else nothing
+            try:
+                with open(args[0], encoding="utf-8") as f_:
+                    note = tag_note(f_.read(), args[1])
+            except (OSError, IndexError):
+                note = None
+            if rules.fatal:      # no lists to check against: print nothing (fail closed, the tag keeps its plain name)
+                return 0
+            if note and not G.check_text("(tag note)", "note", note, rules):
+                print(note)
+            return 0
         if cmd == "staged":
             if home and rules.identity_sha:            # the sync (plugin mode): show which identity list it checked against
                 print("hatstand: identity list sha256 %s" % rules.identity_sha)

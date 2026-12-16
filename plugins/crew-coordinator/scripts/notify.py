@@ -116,6 +116,8 @@ def build_text(who, kind, ids, subject=None, approval=None, extra=0):
                                              ("%d min left" % left) if left is not None else "no expiry")
     elif kind == "result":
         head = "%s: result %s on thread %s" % (who, clean(ids.get("ref"), 16), clean(ids.get("thread"), 16))
+    elif kind == "relay":        # 0.27.7: all from the ledger (relay_alert.py)
+        head = "open chat %s: unread mail %s, no relay claimed in 30 min" % (clean(ids.get("chat"), 60), clean(ids.get("ref"), 16))
     else:
         head = "%s: %s %s for you" % (who, "question" if ids.get("question") else "mail", clean(ids.get("ref"), 16))
     tail = (" +%d more notifications" % extra) if extra else ""      # 0.24.0 (A-b2950 item 8.1)
@@ -201,6 +203,8 @@ def decide(h, trig, now=None):
         evs = _window(h, now)
         q, sent, carrier, dropped_ids = _fold(evs)
         released = set(carrier) | dropped_ids | {i for i, d in q.items() if _expired(d, _listed(evs)[0], now)}   # 0.24.0 item 8.2: never batched
+        if trig.get("once") and any(d.get("kind") == kind and d.get("ref") == trig.get("ref") for d in q.values()):
+            return None
         if kind != "approval":
             cut = now - cfg["dedupe_minutes"] * 60
             key = (trig.get("thread"), kind)
@@ -215,6 +219,8 @@ def decide(h, trig, now=None):
             state, due = "fold", next_day_start(now, cfg["tz"])
         else:
             state, due = "issue", now
+        if state != "issue" and trig.get("defer"):      # 0.27.7: not queued; the caller asks again later
+            return None
         batch, dropped = [], []
         if state == "issue":
             for i, d in q.items():
@@ -228,7 +234,7 @@ def decide(h, trig, now=None):
         if ap and ap.get("expires"):
             ap = dict(ap, minutes_left=max(0, int((ap["expires"] - now + 59) // 60)))
         text = build_text(_who(st, trig.get("actor")), kind, {"ref": trig.get("ref"), "thread": trig.get("thread"),
-                                                             "question": trig.get("question")}, trig.get("subject"), ap, len(batch))
+                                                             "question": trig.get("question"), "chat": trig.get("chat")}, trig.get("subject"), ap, len(batch))
         nid = "n-" + uuid.uuid4().hex[:5]
         while nid in q:
             nid = "n-" + uuid.uuid4().hex[:5]

@@ -408,7 +408,7 @@ def _ctx_obj(**kw):
     return kw
 
 
-def run(candidate, home, allow_actions=(), plant=(), timeout=300, keep=False, base=None, replay=False, gate_files=()):
+def run(candidate, home, allow_actions=(), plant=(), timeout=900, keep=False, base=None, replay=False, gate_files=()):
     """-> report dict. Never raises for a candidate failure; raises only for a broken setup (exit 2)."""
     t0 = time.time()
     candidate = os.path.realpath(candidate)

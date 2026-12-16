@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """attach_hook: PostToolUse hook script (matcher: the Hub publish tool and `Artifact`). Depends on: attach_state. Standalone, stdlib only, never fails the tool call.
-0.27.2 (I1) LOG-ONLY by default: a publish that touches the attach marker on the Hub writes ONE line to <home>/_harness/attach_shapes.jsonl (event name, tool name,
+Order A block 2 (2026-12-11): messages are ON by default; config attach_messages false turns them off (then the old log-only path runs).
+A successful attach also appends {t, session_id, op} to <home>/_harness/attach_ok.jsonl, which restore_gate reads per session.
+0.27.2 (I1) LOG-ONLY was the default: a publish that touches the attach marker on the Hub writes ONE line to <home>/_harness/attach_shapes.jsonl (event name, tool name,
 python type of the response, its key names, classify() verdict; never response text; at most 500 lines) and nothing else: no message to the agent, attach_state not
 written, nothing printed. Absent, read-only or locked home: exit 0, silent. The messages below switch on with config attach_messages true (the 0.27.3 switch).
 When the publish was the attach toggle (it adds or removes attach-noop.txt, in list or map form, on the Hub artifact):
@@ -124,6 +126,19 @@ def _log(d, entry):
         os.close(fd)
 
 
+def ok_log(d, session_id, op):
+    """One line per confirmed attach, for restore_gate (session ids are checked for shape; nothing else is kept)."""
+    sid = str(session_id or "")
+    if not re.match(r"^[A-Za-z0-9_-]{4,64}\Z", sid):
+        return
+    os.makedirs(d, exist_ok=True)
+    fd = os.open(os.path.join(d, "attach_ok.jsonl"), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, (json.dumps({"t": time.time(), "session_id": sid, "op": op}) + "\n").encode())
+    finally:
+        os.close(fd)
+
+
 SHAPES_MAX = 500
 
 
@@ -133,12 +148,12 @@ def _home():
 
 
 def messages_on(home):
-    """config attach_messages (default false): the 0.27.3 switch."""
+    """config attach_messages (default true since order A block 2; false turns the messages off)."""
     try:
         with open(os.path.join(home, "_harness", "config.json"), encoding="utf-8") as f:
-            return json.load(f).get("attach_messages") is True
+            return json.load(f).get("attach_messages") is not False
     except Exception:
-        return False
+        return True                                   # no or unreadable config: the default (on)
 
 
 def _keys(resp):
@@ -185,6 +200,7 @@ def run(payload, state_path=None, out_dir=None):
     nxt = os.path.abspath(os.path.join(os.path.dirname(__file__), "attach_state.py"))
     if verdict == "success":
         A.record(state_path, op)
+        ok_log(os.path.dirname(state_path), payload.get("session_id"), op)
         return None
     _log(out_dir or os.path.dirname(state_path), {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "op": op, "verdict": verdict, "session_id": payload.get("session_id")})
     if verdict == "unchanged":

@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.27.8 (2026-12-15): employer-name guard, one pending approval file, cap and restore gates, hostile-input test
+Tag note: Employer-name guard, one pending approval file, cap and restore gates, hostile-input test.
+Scope items (verbatim, release_scope):
+- Publish refuses when the release simulator times out, dies or runs no checks; each simulator run may take 900 s (was 300 s, then it passed)
+- Hatstand guard refuses an employer name in commit messages, tag notes and ref names (Applied folders, Hub mirrors; common words only capitalized); a machine without those lists pushes nothing
+- approve is idempotent: filing the same approval request again keeps the one pending file instead of writing a second
+- Cap gate: past 100% of a cap a main chat is refused after 3 observe days; a raise counts only from another session's mail; a headerless disarm line is ignored
+- Restore gate: a fresh role chat is held until it registers, reads the three start-up files and attaches the Hub (3 observe days first); Hub attach messages are on by default
+- Hostile-input smoke test: ship.sh runs hostile.py on every input-reading script; crew-coordinator evals/hostile.json covers 7 scripts, a baseline lists the rest
+- Gate file changed: hooks/hooks.json, scripts/release_sim.py, scripts/harness.py::_release_gate
+
+What changed:
+- Employer-name guard: scripts/hatstand_guard.py gains rule `employer name` for commit messages, tag objects and ref names (check_text). Names come from the Career/Applied folder names (workspace folder and, if present, the harness home's own) and the employer and company of the two Hub mirrors; a list of sha256 (hatstand-employer-name-only.sha256) marks common-word employers, which count only capitalized or inside a slug. No source found, or an unreadable mirror, is a STOP (Rules.fatal), for the file-content check too: a machine without Career/Applied and the two Hub mirrors (the PC after migration, until they exist there) can push nothing. Critic 12-15 folds: the allowed co-author address and the exact link are blanked before the search (every commit carries the trailer); the text is read as NFKC without zero-width and soft-hyphen characters and with the sharp s spelled ss; a mirror row with no employer or company adds nothing (its id word is not used); an entry of 2 letters, counts only capitalized or in a slug; one that is an ordinary dictionary word (/usr/share/dict/words; no list keeps every entry case-blind) counts only capitalized, so a compound like word-based passes. Limits: look-alike letters from other alphabets and a multi-word name written without spaces still pass; HARNESS_HOME pointed at a planted tree moves the lists with it (the same limit as the corpus and terms lists). The tag note and the CHANGELOG Tag note line go through it.
+- approve idempotent: operator_sign.request_file returns the live pending request with the same kind, requester, events and detail instead of writing another; one with under 60 seconds left, an expired one or a filed-away one is replaced.
+- Cap gate (order A block 1): scripts/cap_gate.py `gate` (PreToolUse on every tool). Past 100% of the cap a main chat is refused, with a short allowlist, after 3 observe days; a raise counts only when the setter, the envoy or the secretary mails it from another session (ledger via.pid); a headerless disarm line is ignored.
+- Restore gate (order A block 2): new scripts/restore_gate.py (SessionStart, PreToolUse, PostToolUse). A session that started fresh in a harness project (the harness home, its Code/harness-ops and Code/lucid folders, or config gates.restore_gate.projects) cannot edit, mail (except to the envoy) or record (except mistake notes) until it has registered, read CORE, INTENT and KNOWLEDGE-MAP and attached the Hub in that chat. 3 observe days, then it refuses; config gates.restore_gate.mode off turns it off. attach_hook messages are on by default and each confirmed attach writes a line to attach_ok.jsonl.
+- Hostile-input smoke test (order A block 5): skill-foundry, plugin-press and plugin-publications ship.sh run scripts/hostile.py before lint (new scripts/hostile.py in each; tests in skill-foundry/tests). crew-coordinator evals/hostile.json holds 11 rows for 7 scripts, and hostile.py learns a {HOME} placeholder (the case's temp home) so a row can name a path under it; evals/hostile-baseline.txt lists the 40 input-reading scripts still uncovered, and may only shrink (pins in hostile.py). Those three plugins get no version change from this; the lines ship with their next release.
+- hooks/hooks.json gains the cap gate PreToolUse entry and the restore gate SessionStart, PreToolUse and PostToolUse entries.
+- No new event types.
+
+## 0.27.7 (2026-12-11): idle handoff, relay alert, listen hours, outside-check consent and forged-grant fix, fact check, guard link, tag notes
+Tag note: Idle handoff for peers, a forged-approval fix, a pre-send fact check and tag notes.
+Scope items (verbatim, release_scope):
+- Peer idle handoff: envoy, guru, thinker and secretary arm idle wake for their peers; an idle peer runs /handoff, does not re-arm, and its spawner is told; idle_wake_peer_min sets the minutes
+- Relay phone alert: a relay unclaimed 30 min with mail unread pushes his phone, naming the chat to open; fires only when some chat calls a harness tool; quiet hours and daily cap apply
+- /listen hours window: operator.json listen.hours (days, start, end, timezone); outside it arm and rearm refuse; no window set means no limit
+- Outside-check consent: approval action added: outside_check; grants count only if root consumed them; the approval fold ignores any unconsumed grant, closing a forged-grant hole
+- Pre-send fact check: a hook on harness_send holds a send to the operator once when a path, id, count or state word fails its check; a Stop hook asks one correction; fails open, counts-only log
+- Hatstand guard accepts the one exact link https://btfrederick.com/hatstand/ in public text; every other site name stays refused
+- Release tag note: the Hatstand sync tags each release with a one-line plain note from the CHANGELOG Tag note line, guard-checked, else the plugin and version
+- Gate file changed: hooks/hooks.json
+
+What changed:
+- Peer idle handoff: register and restore of a peer chat (any role but envoy, guru, thinker, secretary, steward) print a Do-line; the peer arms its own wake (a wake reaches only the chat that scheduled it). No prompt, mail or tool call for the whole window: it calls the new `harness_admin op=peer_idle` (a notice to the sender of its first task mail, else role:envoy), runs /handoff and does not re-arm. Otherwise it arms again. A peer whose chat refuses the schedule tells its spawner it is not armed; in desktop Code chats in auto mode this is the expected case, so there the idle handoff does not fire. config.json `idle_wake_peer_min` (default 58, 5 to 720, 0 off). It does not need the project's idle-wake opt-in. config.json `idle_wake_peer_skip` leaves roles out (default the letters, resume and listings managers). A chat that makes no scheduling call within 3 tool calls is told to report itself unarmed. New scripts/peer_idle.py.
+- Relay phone alert: new scripts/relay_alert.py. One PushNotification Do-line per relay offer, handed to the next role chat (not the steward) that calls a harness tool, for offers 30 min to 24 h old. Quiet hours, the daily cap and the dedupe window apply; a stopped push is tried again on a later call.
+- /listen hours: new scripts/listen_hours.py. An invalid window refuses arm and rearm with the reason; a rearm outside the window ends the arm.
+- Outside-check consent: approval action `outside_check` (harness_admin op=outside_check, strings-only args kind 1|2, scope package|standing|revoke, sha256, until, company). Harness.outside_check_grants() folds only requests he signed; a signed revoke cancels earlier grants; until lapses a grant. Nothing runs on approval.
+- Forged-grant fix: the approval fold (_approval_records) now applies operator_sign.human_ok to every approval.granted whatever actor the line names, so a raw line appended to the ledger no longer unlocks consume_approval_id (revive), reload_force or restore_confirmed. Shipped 0.27.6 and earlier were open to it.
+- Pre-send fact check: new scripts/factcheck.py, ledger_view.py, factcheck_hook.py (vendored from ops, no machine path) and hook events `factcheck-pre` (PreToolUse on harness_send: a send to the operator is held once per session and thread when a path, id, count or state word fails its check) and `factcheck-stop` (final reply of an operator-facing role: one correction step). Never runs a process; fails open; logs counts only (hook.factcheck); config key factcheck (mode warn|observe|off, roles).
+- Hatstand guard: scripts/hatstand_guard.py allows the one exact URL https://btfrederick.com/hatstand/ (ALLOWED_URLS); other site names, subpaths and look-alikes are still refused; the private-term searches skip only that exact string.
+- Release tag note: scripts/hatstand_check.py gains `note`; hatstand-sync.sh uses it for the tag message when the release's CHANGELOG block has a `Tag note:` line of 90 characters or fewer that passes the guard, else keeps `<plugin> <version>`.
+- hooks/hooks.json gains the factcheck-pre and factcheck-stop entries.
+- New event type `hook.factcheck` (agent, role, event pre|stop, action allow|hold|warn|log, counts: claims, listed, row1 to row7, sent_unfixed, checker_error; never text or paths). docs/EVENTS.md is pinned by sha in the guard, so it is documented here.
+
 ## 0.27.6: cap gate and Hub data op (two items and the gate file)
 Scope items (verbatim):
 - Cap gate only: a script reads "cap: Nk" and counts against it; unit defined; Agent briefs without a cap refused after 3 observe days; warnings at 80% and 100% in subagents and in a role's own task
